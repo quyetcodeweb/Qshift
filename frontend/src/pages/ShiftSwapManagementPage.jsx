@@ -137,6 +137,8 @@ const groupFilters = [
 ];
 
 const REQUEST_BATCH_SIZE = 12;
+const AVAILABILITY_FILLED_FILTER = "AVAILABILITY_FILLED";
+const AVAILABILITY_FILLED_STATUSES = new Set(["SUBMITTED", "APPROVED"]);
 
 function authHeaders() {
   const token = localStorage.getItem("token");
@@ -418,15 +420,30 @@ export default function ShiftSwapManagementPage() {
   }, [requests]);
 
   const statusOptions = useMemo(
-    () => [
-      { value: "all", label: `Mọi trạng thái (${stats.total})` },
-      ...Object.entries(statusMeta)
-        .filter(([value]) => value !== "AVAILABILITY_SUBMITTED")
-        .map(([value, meta]) => ({
-        value,
-        label: `${meta.label} (${stats.byStatus[value] || 0})`,
-        })),
-    ],
+    () =>
+      Object.entries(statusMeta).reduce(
+        (options, [value, meta]) => {
+          if (value === "AVAILABILITY_SUBMITTED") return options;
+
+          if (value === "AVAILABILITY_APPROVED") {
+            const count =
+              (stats.byStatus.AVAILABILITY_SUBMITTED || 0) +
+              (stats.byStatus.AVAILABILITY_APPROVED || 0);
+            options.push({
+              value: AVAILABILITY_FILLED_FILTER,
+              label: `Đã nhập lịch rảnh (${count})`,
+            });
+            return options;
+          }
+
+          options.push({
+            value,
+            label: `${meta.label} (${stats.byStatus[value] || 0})`,
+          });
+          return options;
+        },
+        [{ value: "all", label: `Mọi trạng thái (${stats.total})` }],
+      ),
     [stats],
   );
 
@@ -440,7 +457,11 @@ export default function ShiftSwapManagementPage() {
       const meta = statusMeta[statusKey];
       const matchesGroup = groupFilter === "all" || meta?.group === groupFilter;
       const matchesStatus =
-        statusFilter === "all" || statusKey === statusFilter;
+        statusFilter === "all" ||
+        (statusFilter === AVAILABILITY_FILLED_FILTER
+          ? request.kind === "availability" &&
+            AVAILABILITY_FILLED_STATUSES.has(request.status)
+          : statusKey === statusFilter);
       const matchesQuery =
         !keyword || requestSearchText(request).includes(keyword);
       const matchesDateFrom =

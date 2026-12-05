@@ -384,6 +384,7 @@ function PreviewDialog({
   onSaveDraft,
   onPublish,
   loading,
+  publishing,
 }) {
   const [previewMode, setPreviewMode] = useState("list");
   const [missingOnly, setMissingOnly] = useState(false);
@@ -808,9 +809,29 @@ function PreviewDialog({
       open={open}
       handler={onClose}
       size="xl"
+      dismiss={{ outsidePress: false, escapeKey: false }}
       className="w-[min(96vw,1080px)] overflow-hidden rounded-md"
     >
-      <div className="flex max-h-[92dvh] min-h-0 flex-col overflow-hidden bg-white font-sans">
+      <div className="relative flex max-h-[92dvh] min-h-0 flex-col overflow-hidden bg-white font-sans">
+        {publishing && (
+          <div
+            className="absolute inset-0 z-20 flex items-center justify-center bg-white/95 p-6"
+            role="status"
+            aria-live="assertive"
+          >
+            <div className="max-w-sm text-center">
+              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-50 text-blue-700">
+                <Spinner className="h-7 w-7" />
+              </div>
+              <Typography variant="h6" className="mt-4 font-semibold text-slate-950">
+                Đang công bố lịch
+              </Typography>
+              <Typography className="mt-2 text-sm font-medium leading-6 text-slate-600">
+                Hệ thống đang cập nhật lịch làm và gửi thông báo đến nhân viên. Vui lòng không đóng cửa sổ này.
+              </Typography>
+            </div>
+          </div>
+        )}
         <div className="border-b border-slate-200 px-4 py-3 sm:px-5">
           <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
             <div>
@@ -824,7 +845,8 @@ function PreviewDialog({
             <button
               type="button"
               onClick={onClose}
-              className="self-start rounded-md px-3 py-2 text-sm font-bold text-slate-500 hover:bg-slate-100"
+              disabled={loading}
+              className="self-start rounded-md px-3 py-2 text-sm font-bold text-slate-500 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50"
             >
               Đóng
             </button>
@@ -1347,6 +1369,8 @@ export default function AutoScheduleModal({
   const [previewOpen, setPreviewOpen] = useState(false);
   const [showDraftModal, setShowDraftModal] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [publishing, setPublishing] = useState(false);
+  const [loadingBaseData, setLoadingBaseData] = useState(false);
   const [notice, setNotice] = useState("");
 
   const roleConstraintCount = useMemo(
@@ -1356,6 +1380,7 @@ export default function AutoScheduleModal({
 
   const fetchBaseData = useCallback(async () => {
     try {
+      setLoadingBaseData(true);
       const [shiftRes, roleRes, employeeRes] = await Promise.all([
         axios.get(`${API_URL}/shifts`, { headers: authHeaders() }),
         axios.get(`${API_URL}/roles`, { headers: authHeaders() }),
@@ -1388,6 +1413,8 @@ export default function AutoScheduleModal({
       setNotice(
         err.response?.data?.message || "Không thể tải dữ liệu cấu hình",
       );
+    } finally {
+      setLoadingBaseData(false);
     }
   }, []);
 
@@ -1429,7 +1456,23 @@ export default function AutoScheduleModal({
     onClose();
   };
 
-  const resetConfig = () => {
+  const resetConfig = async () => {
+    const hasConfiguredDemand = Object.values(configMode === "general" ? generalConfig : detailedConfig)
+      .some((dayConfig) => Object.values(dayConfig || {}).some((value) => normalizeCount(value) > 0));
+    if (hasConfiguredDemand) {
+      const resetOptions = {
+        title: "Đặt lại cấu hình",
+        message: "Xóa toàn bộ số lượng nhân sự và ràng buộc vai trò hiện tại?",
+        confirmText: "Đặt lại",
+        cancelText: "Giữ lại",
+        type: "warning",
+      };
+      const confirmed = window.appConfirm
+        ? await window.appConfirm(resetOptions)
+        : window.confirm(resetOptions.message);
+      if (!confirmed) return;
+    }
+
     const nextGeneral = buildGeneralConfig(shifts);
     setGeneralConfig(nextGeneral);
     setDetailedConfig(
@@ -1718,6 +1761,7 @@ export default function AutoScheduleModal({
 
     try {
       setLoading(true);
+      setPublishing(true);
       await axios.post(
         `${API_URL}/schedules/publish`,
         {
@@ -1741,6 +1785,7 @@ export default function AutoScheduleModal({
         err.response?.data?.message || err.message || "Không thể công bố lịch",
       );
     } finally {
+      setPublishing(false);
       setLoading(false);
     }
   };
@@ -1753,15 +1798,35 @@ export default function AutoScheduleModal({
     [detailedConfig],
   );
 
+  const configurationSummary = useMemo(() => {
+    const configuration = configMode === "general"
+      ? buildDetailedFromGeneral({ generalConfig, shifts, month, year })
+      : detailedConfig;
+    const entries = Object.values(configuration);
+    const requiredSlots = entries.reduce(
+      (total, dayConfig) => total + Object.values(dayConfig || {}).reduce(
+        (dayTotal, value) => dayTotal + normalizeCount(value),
+        0,
+      ),
+      0,
+    );
+    const activeDays = entries.filter((dayConfig) =>
+      Object.values(dayConfig || {}).some((value) => normalizeCount(value) > 0),
+    ).length;
+
+    return { activeDays, requiredSlots };
+  }, [configMode, detailedConfig, generalConfig, month, shifts, year]);
+
   return (
     <Dialog
       open={open}
       handler={closeModal}
       size="lg"
-      className="w-[min(96vw,1040px)] overflow-hidden rounded-md"
+      dismiss={{ outsidePress: false }}
+      className="w-[min(96vw,1180px)] overflow-hidden rounded-2xl"
     >
-      <div className="flex max-h-[72vh] flex-col overflow-hidden bg-white font-sans">
-        <div className="border-b border-slate-200 px-4 py-3 sm:px-5">
+      <div className="flex max-h-[88vh] flex-col overflow-hidden bg-white font-sans">
+        <div className="border-b border-blue-100 bg-gradient-to-br from-blue-50 via-white to-white px-4 py-4 sm:px-6">
           <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
             <div>
               <Typography variant="h6" className="font-semibold text-slate-950">
@@ -1782,10 +1847,10 @@ export default function AutoScheduleModal({
           </div>
         </div>
 
-        <div className="flex-1 overflow-auto bg-slate-50 p-4 sm:p-5">
-          <div className="space-y-4">
-            <div className="grid gap-4 lg:grid-cols-[1fr_280px]">
-              <div className="rounded-md border border-slate-200 bg-white p-4 shadow-sm">
+        <div className="flex-1 overflow-auto bg-slate-50/80 p-4 sm:p-6">
+          <div className="mx-auto max-w-6xl space-y-5">
+            <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
+              <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-[0_10px_30px_rgba(15,23,42,0.05)]">
                 <div className="grid gap-3">
                   <div className="grid gap-3 sm:grid-cols-2">
                     <Select
@@ -1812,7 +1877,7 @@ export default function AutoScheduleModal({
                     </Select>
                   </div>
 
-                  <div className="relative flex h-11 rounded-full bg-gray-200 p-1">
+                  <div className="relative flex h-11 rounded-xl bg-slate-100 p-1" role="group" aria-label="Cách nhập nhu cầu">
                     <span
                       className={`absolute top-1 h-9 w-[calc(50%-4px)] rounded-full bg-white shadow-sm transition-transform duration-200 ${
                         configMode === "detailed"
@@ -1825,6 +1890,7 @@ export default function AutoScheduleModal({
                         key={mode.value}
                         type="button"
                         onClick={() => setConfigMode(mode.value)}
+                        aria-pressed={configMode === mode.value}
                         className={`relative z-10 flex-1 rounded-full text-sm font-semibold transition ${
                           configMode === mode.value
                             ? "text-blue-700"
@@ -1835,74 +1901,87 @@ export default function AutoScheduleModal({
                       </button>
                     ))}
                   </div>
+                  <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
+                    <Button
+                      size="sm"
+                      variant="outlined"
+                      className="rounded-lg border-blue-200 px-2.5 py-1.5 text-xs normal-case text-blue-700"
+                      onClick={incrementAllRequirements}
+                      disabled={loadingBaseData || shifts.length === 0}
+                    >
+                      +1 toàn bộ
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outlined"
+                      className="rounded-lg border-slate-200 px-2.5 py-1.5 text-xs normal-case text-slate-700"
+                      onClick={() => setRoleDialogOpen(true)}
+                      disabled={loadingBaseData || shifts.length === 0}
+                    >
+                      Vai trò{roleConstraintCount > 0 ? ` (${roleConstraintCount})` : ""}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="text"
+                      className="rounded-lg px-2.5 py-1.5 text-xs normal-case text-slate-500"
+                      onClick={resetConfig}
+                      disabled={loadingBaseData}
+                    >
+                      Đặt lại
+                    </Button>
+                  </div>
                 </div>
               </div>
 
-              <div className="rounded-md border border-slate-200 bg-white p-4 shadow-sm">
-                <div className="mb-3 text-sm font-semibold text-slate-950">
-                  Cấu hình nhanh
+              <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-[0_10px_30px_rgba(15,23,42,0.05)]">
+                <div className="text-sm font-semibold text-slate-950">
+                  Dữ liệu sẵn sàng
                 </div>
-                <div className="grid grid-cols-3 gap-2 lg:grid-cols-1">
-                  <Button
-                    size="sm"
-                    variant="outlined"
-                    className="rounded-md px-2 normal-case"
-                    onClick={incrementAllRequirements}
-                  >
-                    +1 tất cả
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outlined"
-                    className="rounded-md px-2 normal-case"
-                    onClick={() => setRoleDialogOpen(true)}
-                  >
-                    Vai trò từng ca
-                    {roleConstraintCount > 0 ? ` (${roleConstraintCount})` : ""}
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="text"
-                    className="rounded-md px-2 normal-case text-orange-700"
-                    onClick={resetConfig}
-                  >
-                    Đặt lại
-                  </Button>
+                <div className="mt-3 grid grid-cols-3 gap-2 text-center">
+                  <div className="rounded-xl bg-slate-50 p-2">
+                    <div className="text-lg font-semibold">{shifts.length}</div>
+                    <div className="text-xs font-bold text-slate-500">Ca</div>
+                  </div>
+                  <div className="rounded-xl bg-slate-50 p-2">
+                    <div className="text-lg font-semibold">
+                      {employees.length}
+                    </div>
+                    <div className="text-xs font-bold text-slate-500">NV</div>
+                  </div>
+                  <div className="rounded-xl bg-slate-50 p-2">
+                    <div className="text-lg font-semibold">
+                      {Object.keys(availability).length}
+                    </div>
+                    <div className="text-xs font-bold text-slate-500">Rảnh</div>
+                  </div>
+                  <div className="rounded-xl bg-blue-50 p-2">
+                    <div className="text-lg font-semibold text-blue-800">
+                      {configurationSummary.activeDays}
+                    </div>
+                    <div className="text-xs font-bold text-blue-600">Ngày có nhu cầu</div>
+                  </div>
+                  <div className="rounded-xl bg-emerald-50 p-2">
+                    <div className="text-lg font-semibold text-emerald-800">
+                      {configurationSummary.requiredSlots}
+                    </div>
+                    <div className="text-xs font-bold text-emerald-600">Vị trí cần xếp</div>
+                  </div>
                 </div>
               </div>
             </div>
 
-            <div className="rounded-md border border-slate-200 bg-white p-4 shadow-sm">
-              <div className="text-sm font-semibold text-slate-950">
-                Dữ liệu sẵn sàng
-              </div>
-              <div className="mt-3 grid grid-cols-3 gap-2 text-center">
-                <div className="rounded-md bg-slate-50 p-2">
-                  <div className="text-lg font-semibold">{shifts.length}</div>
-                  <div className="text-xs font-bold text-slate-500">Ca</div>
-                </div>
-                <div className="rounded-md bg-slate-50 p-2">
-                  <div className="text-lg font-semibold">
-                    {employees.length}
-                  </div>
-                  <div className="text-xs font-bold text-slate-500">NV</div>
-                </div>
-                <div className="rounded-md bg-slate-50 p-2">
-                  <div className="text-lg font-semibold">
-                    {Object.keys(availability).length}
-                  </div>
-                  <div className="text-xs font-bold text-slate-500">Rảnh</div>
-                </div>
-              </div>
-            </div>
-
-            <section className="rounded-md border border-slate-200 bg-white shadow-sm">
+            <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[0_10px_30px_rgba(15,23,42,0.05)]">
               <div className="border-b border-slate-200 px-4 py-4 sm:px-5">
                 <Typography className="font-semibold text-slate-950">
                   {configMode === "general"
                     ? "Số người cần theo tuần"
                     : `Số người cần trong tháng ${month}/${year}`}
                 </Typography>
+                <p className="mt-1 text-sm text-slate-500">
+                  {configMode === "general"
+                    ? "Áp dụng cùng nhu cầu cho các ngày tương ứng trong tháng."
+                    : "Điều chỉnh riêng từng ngày; các ngày cuối tuần được đánh dấu nhẹ."}
+                </p>
               </div>
 
               <div className="p-4 sm:p-5">
@@ -1912,10 +1991,31 @@ export default function AutoScheduleModal({
                   </div>
                 )}
 
-                {configMode === "general" ? (
-                  <div className="max-h-[42vh] overflow-auto rounded-md border border-slate-200">
+                {loadingBaseData ? (
+                  <div className="space-y-3" aria-label="Đang tải dữ liệu xếp lịch">
+                    <div className="h-11 animate-pulse rounded-xl bg-slate-100" />
+                    {[1, 2, 3, 4, 5].map((row) => (
+                      <div key={row} className="grid grid-cols-4 gap-3">
+                        <div className="h-10 animate-pulse rounded-lg bg-slate-100" />
+                        <div className="h-10 animate-pulse rounded-lg bg-slate-100" />
+                        <div className="h-10 animate-pulse rounded-lg bg-slate-100" />
+                        <div className="h-10 animate-pulse rounded-lg bg-slate-100" />
+                      </div>
+                    ))}
+                  </div>
+                ) : shifts.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 px-5 py-12 text-center">
+                    <div className="text-sm font-semibold text-slate-800">
+                      Chưa có ca làm việc để xếp lịch
+                    </div>
+                    <div className="mx-auto mt-1 max-w-md text-sm text-slate-500">
+                      Hãy tạo ít nhất một ca làm việc trước khi nhập nhu cầu nhân sự.
+                    </div>
+                  </div>
+                ) : configMode === "general" ? (
+                  <div className="max-h-[42vh] overflow-auto rounded-xl border border-slate-200">
                     <table className="min-w-[680px] w-full text-left text-sm">
-                      <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                      <thead className="sticky top-0 bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500">
                         <tr>
                           <th className="px-3 py-3">Ngày</th>
                           {shifts.map((shift) => (
@@ -1945,6 +2045,7 @@ export default function AutoScheduleModal({
                                 <input
                                   type="number"
                                   min="0"
+                                  inputMode="numeric"
                                   value={
                                     generalConfig[dayIndex]?.[shift.shift_id] ||
                                     0
@@ -1956,7 +2057,7 @@ export default function AutoScheduleModal({
                                       event.target.value,
                                     )
                                   }
-                                  className="h-10 w-16 rounded-md border border-slate-300 text-center text-sm font-semibold outline-none focus:border-blue-600"
+                                  className="h-10 w-16 rounded-lg border border-slate-300 text-center text-sm font-semibold outline-none transition focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
                                 />
                               </td>
                             ))}
@@ -1966,7 +2067,7 @@ export default function AutoScheduleModal({
                     </table>
                   </div>
                 ) : (
-                  <div className="max-h-[42vh] overflow-auto rounded-md border border-slate-200">
+                  <div className="max-h-[42vh] overflow-auto rounded-xl border border-slate-200">
                     <table className="min-w-[680px] w-full text-left text-sm">
                       <thead className="sticky top-0 bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500">
                         <tr>
@@ -2007,6 +2108,7 @@ export default function AutoScheduleModal({
                                   <input
                                     type="number"
                                     min="0"
+                                    inputMode="numeric"
                                     value={dayConfig[shift.shift_id] || 0}
                                     onChange={(event) =>
                                       setDetailedValue(
@@ -2015,7 +2117,7 @@ export default function AutoScheduleModal({
                                         event.target.value,
                                       )
                                     }
-                                    className="h-10 w-16 rounded-md border border-slate-300 text-center text-sm font-semibold outline-none focus:border-blue-600"
+                                    className="h-10 w-16 rounded-lg border border-slate-300 text-center text-sm font-semibold outline-none transition focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
                                   />
                                 </td>
                               ))}
@@ -2032,34 +2134,42 @@ export default function AutoScheduleModal({
         </div>
 
         <div className="flex flex-col gap-3 border-t border-slate-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-slate-600">
+            <span>
+              <strong className="text-slate-950">{configurationSummary.activeDays}</strong> ngày có nhu cầu
+            </span>
+            <span>
+              <strong className="text-slate-950">{configurationSummary.requiredSlots}</strong> vị trí cần xếp
+            </span>
+          </div>
           <Button
             variant="outlined"
-            className="rounded-md normal-case"
+            className="rounded-xl normal-case"
             onClick={() => setShowDraftModal(true)}
-            disabled={loading}
+            disabled={loading || loadingBaseData}
           >
             Xem bản nháp
           </Button>
           <div className="flex flex-col gap-2 sm:flex-row">
             <Button
               variant="outlined"
-              className="rounded-md normal-case"
+              className="rounded-xl normal-case"
               onClick={closeModal}
-              disabled={loading}
+              disabled={loading || loadingBaseData}
             >
               Hủy
             </Button>
             <Button
-              className="rounded-md bg-blue-700 normal-case"
+              className="rounded-xl bg-blue-700 normal-case shadow-[0_8px_18px_rgba(29,78,216,0.24)]"
               onClick={handleGenerate}
-              disabled={loading || shifts.length === 0}
+              disabled={loading || loadingBaseData || shifts.length === 0}
             >
               {loading ? (
                 <span className="flex items-center justify-center gap-2">
                   <Spinner className="h-4 w-4" /> Đang tạo
                 </span>
               ) : (
-                "Tạo lịch"
+                "Tạo lịch để kiểm tra"
               )}
             </Button>
           </div>
@@ -2093,6 +2203,7 @@ export default function AutoScheduleModal({
         onSaveDraft={handleSaveDraft}
         onPublish={handlePublish}
         loading={loading}
+        publishing={publishing}
       />
 
       <DraftSchedulesModal
