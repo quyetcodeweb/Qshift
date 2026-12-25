@@ -12,15 +12,15 @@ import {
 async function buildPublishedScheduleSet(month, year) {
   console.log("[buildPublishedScheduleSet] 🔍 Loading published schedules to prevent duplicates...");
   try {
-    const [published] = await database.query(
+    const { rows: published } = await database.query(
       `SELECT 
-        CAST(employee_id AS CHAR) as emp_id,
-        CAST(shift_id AS CHAR) as shift_id,
-        DATE_FORMAT(work_date, '%Y-%m-%d') as work_date
+        CAST(employee_id AS TEXT) as emp_id,
+        CAST(shift_id AS TEXT) as shift_id,
+        TO_CHAR(work_date, 'YYYY-MM-DD') as work_date
        FROM schedules
        WHERE status = 'PUBLISHED'
-         AND MONTH(work_date) = ?
-         AND YEAR(work_date) = ?`,
+         AND EXTRACT(MONTH FROM work_date) = $1
+         AND EXTRACT(YEAR FROM work_date) = $2`,
       [month, year]
     );
 
@@ -106,7 +106,7 @@ export async function generateSchedule({
       throw new Error(`Unknown shift IDs: ${[...new Set(missingShiftIds)].join(", ")}`);
     }
 
-    const [employees] = await database.query(
+    const { rows: employees } = await database.query(
       `SELECT e.employee_id, e.user_id, e.name 
        FROM employees e`
     );
@@ -546,19 +546,19 @@ export async function generateSchedule({
 }
 
 async function getExistingAssignments(month, year) {
-  const [rows] = await database.query(
+  const { rows } = await database.query(
     `SELECT s.employee_id,
             s.shift_id,
             s.role_id,
             s.status,
-            DATE_FORMAT(s.work_date, '%Y-%m-%d') AS work_date,
+            TO_CHAR(s.work_date, 'YYYY-MM-DD') AS work_date,
             sh.start_time,
             sh.end_time
        FROM schedules s
        JOIN shifts sh ON sh.shift_id = s.shift_id
       WHERE s.status IN ('DRAFT', 'PUBLISHED')
-        AND MONTH(s.work_date) = ?
-        AND YEAR(s.work_date) = ?`,
+        AND EXTRACT(MONTH FROM s.work_date) = $1
+        AND EXTRACT(YEAR FROM s.work_date) = $2`,
     [month, year]
   );
 
@@ -1240,10 +1240,10 @@ function isInSameWeek(date1, date2) {
 export async function saveDraftSchedule({ month, year, shifts }) {
   console.log(`[saveDraftSchedule] Lưu ${shifts.length} ca`);
 
-  const connection = await database.getConnection();
+  const connection = await database.connect();
 
   try {
-    await connection.beginTransaction();
+    await connection.query("BEGIN");
 
     for (const shift of shifts) {
       const { employee_id, shift_id, work_date, role_id, status = "DRAFT" } =
@@ -1251,13 +1251,13 @@ export async function saveDraftSchedule({ month, year, shifts }) {
 
       await connection.query(
         `INSERT INTO schedules (employee_id, shift_id, work_date, role_id, status)
-         VALUES (?, ?, ?, ?, ?)
-         ON DUPLICATE KEY UPDATE status = VALUES(status), role_id = VALUES(role_id)`,
+         VALUES ($1, $2, $3, $4, $5)
+         ON CONFLICT (employee_id, work_date, shift_id, status) DO UPDATE SET status = EXCLUDED.status, role_id = EXCLUDED.role_id`,
         [employee_id, shift_id, work_date, role_id || null, status]
       );
     }
 
-    await connection.commit();
+    await connection.query("COMMIT");
     console.log("[saveDraftSchedule] ✓ Lưu thành công");
 
     return {
@@ -1266,7 +1266,7 @@ export async function saveDraftSchedule({ month, year, shifts }) {
       status: "DRAFT"
     };
   } catch (error) {
-    await connection.rollback();
+    await connection.query("ROLLBACK");
     throw error;
   } finally {
     connection.release();
@@ -1280,10 +1280,10 @@ export async function publishScheduleService({ month, year, shifts, schedule_id 
     "ca"
   );
 
-  const connection = await database.getConnection();
+  const connection = await database.connect();
 
   try {
-    await connection.beginTransaction();
+    await connection.query("BEGIN");
 
     if (shifts && shifts.length > 0) {
       for (const shift of shifts) {
@@ -1295,8 +1295,8 @@ export async function publishScheduleService({ month, year, shifts, schedule_id 
 
         await connection.query(
           `INSERT INTO schedules (employee_id, shift_id, work_date, role_id, status)
-           VALUES (?, ?, ?, ?, 'PUBLISHED')
-           ON DUPLICATE KEY UPDATE status = 'PUBLISHED', role_id = VALUES(role_id)`,
+           VALUES ($1, $2, $3, $4, 'PUBLISHED')
+           ON CONFLICT (employee_id, work_date, shift_id, status) DO UPDATE SET status = 'PUBLISHED', role_id = EXCLUDED.role_id`,
           [employee_id, shift_id, work_date, role_id]
         );
       }
@@ -1305,7 +1305,7 @@ export async function publishScheduleService({ month, year, shifts, schedule_id 
       throw new Error("Publishing requires an explicit list of schedule assignments");
     }
 
-    await connection.commit();
+    await connection.query("COMMIT");
     console.log("[publishScheduleService] ✓ Công bố thành công");
 
     return {
@@ -1313,7 +1313,7 @@ export async function publishScheduleService({ month, year, shifts, schedule_id 
       status: "PUBLISHED"
     };
   } catch (error) {
-    await connection.rollback();
+    await connection.query("ROLLBACK");
     throw error;
   } finally {
     connection.release();
@@ -1328,20 +1328,20 @@ export async function getSchedulesForEmployee(employeeId, month, year) {
       e.name as employee_name,
       s.shift_id,
       sh.shift_name,
-      TIME_FORMAT(sh.start_time, '%H:%i:%s') as start_time,
-      TIME_FORMAT(sh.end_time, '%H:%i:%s') as end_time,
-      DATE_FORMAT(s.work_date, '%Y-%m-%d') as work_date,
+      TO_CHAR(sh.start_time, 'HH24:MI:SS') as start_time,
+      TO_CHAR(sh.end_time, 'HH24:MI:SS') as end_time,
+      TO_CHAR(s.work_date, 'YYYY-MM-DD') as work_date,
       s.status
     FROM schedules s
     LEFT JOIN employees e ON s.employee_id = e.employee_id
     LEFT JOIN shifts sh ON s.shift_id = sh.shift_id
-    WHERE s.employee_id = ? 
-      AND MONTH(s.work_date) = ?
-      AND YEAR(s.work_date) = ?
+    WHERE s.employee_id = $1
+      AND EXTRACT(MONTH FROM s.work_date) = $2
+      AND EXTRACT(YEAR FROM s.work_date) = $3
     ORDER BY s.work_date ASC
   `;
 
-  const [schedules] = await database.query(query, [employeeId, month, year]);
+  const { rows: schedules } = await database.query(query, [employeeId, month, year]);
   return schedules;
 }
 
@@ -1353,19 +1353,19 @@ export async function getSchedulesForMonth(month, year) {
       e.name as employee_name,
       s.shift_id,
       sh.shift_name,
-      TIME_FORMAT(sh.start_time, '%H:%i:%s') as start_time,
-      TIME_FORMAT(sh.end_time, '%H:%i:%s') as end_time,
-      DATE_FORMAT(s.work_date, '%Y-%m-%d') as work_date,
+      TO_CHAR(sh.start_time, 'HH24:MI:SS') as start_time,
+      TO_CHAR(sh.end_time, 'HH24:MI:SS') as end_time,
+      TO_CHAR(s.work_date, 'YYYY-MM-DD') as work_date,
       s.status
     FROM schedules s
     LEFT JOIN employees e ON s.employee_id = e.employee_id
     LEFT JOIN shifts sh ON s.shift_id = sh.shift_id
-    WHERE YEAR(s.work_date) = ?
-      AND MONTH(s.work_date) = ?
+    WHERE EXTRACT(YEAR FROM s.work_date) = $1
+      AND EXTRACT(MONTH FROM s.work_date) = $2
     ORDER BY s.work_date ASC, sh.start_time ASC
   `;
 
-  const [schedules] = await database.query(query, [year, month]);
+  const { rows: schedules } = await database.query(query, [year, month]);
   return schedules;
 }
 
@@ -1387,14 +1387,14 @@ export async function getDraftSchedules() {
     LIMIT 100
   `;
 
-  const [drafts] = await database.query(query);
+  const { rows: drafts } = await database.query(query);
   return drafts;
 }
 
 export async function deleteDraftSchedule(scheduleId) {
   const query = `
     DELETE FROM schedules 
-    WHERE schedule_id = ? AND status = 'DRAFT'
+    WHERE schedule_id = $1 AND status = 'DRAFT'
   `;
 
   await database.query(query, [scheduleId]);

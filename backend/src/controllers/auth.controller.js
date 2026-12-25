@@ -16,8 +16,8 @@ export const login = async (req, res) => {
       });
     }
 
-    const [rows] = await db.query(
-      "SELECT * FROM users WHERE username = ?",
+    const { rows } = await db.query(
+      "SELECT * FROM users WHERE username = $1",
       [username],
     );
 
@@ -44,8 +44,8 @@ export const login = async (req, res) => {
     }
 
     if (user.role === "EMPLOYEE") {
-      const [empRows] = await db.query(
-        "SELECT employee_id FROM employees WHERE user_id = ?",
+      const { rows: empRows } = await db.query(
+        "SELECT employee_id FROM employees WHERE user_id = $1",
         [user.user_id],
       );
       if (empRows.length > 0) {

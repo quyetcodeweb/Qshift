@@ -8,9 +8,14 @@ import {
   Input,
   DialogHeader,
 } from "@material-tailwind/react";
-import { useState, useEffect } from "react";
+import { useState } from "react";
 
-export default function EditShiftModal({
+export default function EditShiftModal(props) {
+  if (!props.open) return null;
+  return <EditShiftForm key={JSON.stringify(props.schedule)} {...props} />;
+}
+
+function EditShiftForm({
   open,
   onClose,
   onEdit,
@@ -19,20 +24,10 @@ export default function EditShiftModal({
   shifts,
 }) {
   const [formData, setFormData] = useState({
-    employee_id: "",
-    shift_id: "",
-    work_date: "",
+    employee_id: schedule?.employee_id?.toString() || "",
+    shift_id: schedule?.shift_id?.toString() || "",
+    work_date: schedule?.work_date || "",
   });
-
-  useEffect(() => {
-    if (schedule) {
-      setFormData({
-        employee_id: schedule.employee_id?.toString() || "",
-        shift_id: schedule.shift_id?.toString() || "",
-        work_date: schedule.work_date || "",
-      });
-    }
-  }, [schedule, open]);
 
   const handleChange = (field, value) => {
     setFormData((prev) => ({

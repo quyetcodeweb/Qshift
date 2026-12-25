@@ -28,6 +28,12 @@ import { API_URL } from "../services/api";
 
 const today = new Date();
 const currentMonth = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}`;
+const dashboardDateLabel = new Intl.DateTimeFormat("vi-VN", {
+  weekday: "long",
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+}).format(today);
 const defaultCards = [
   "totalEmployees",
   "activeEmployees",
@@ -804,7 +810,9 @@ export default function Dashboard() {
   }, [fetchDashboard]);
 
   useEffect(() => {
-    const intervalId = window.setInterval(fetchTodayAttendance, 30000);
+    const intervalId = window.setInterval(() => {
+      if (!document.hidden) fetchTodayAttendance();
+    }, 30000);
     window.addEventListener("notification-count-changed", fetchTodayAttendance);
     window.addEventListener("attendance-changed", fetchTodayAttendance);
     window.addEventListener("focus", fetchTodayAttendance);
@@ -1070,20 +1078,24 @@ export default function Dashboard() {
 
   return (
     <div className="mx-auto max-w-[1500px] space-y-6 pb-8">
-      <section className="relative overflow-hidden rounded-2xl border border-gray-200 bg-white px-4 py-4 shadow-[0_12px_30px_rgba(17,24,39,0.05)] sm:px-7 sm:py-7">
-        <div className="pointer-events-none absolute inset-y-0 left-0 w-1 bg-gradient-to-b from-blue-600 via-sky-500 to-cyan-400" />
-        <div className="pointer-events-none absolute -right-24 -top-24 h-64 w-64 rounded-full bg-blue-50/80 blur-3xl" />
-        <div className="relative flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
-          <div className="max-w-3xl">
-            <h1 className="text-lg font-bold tracking-tight text-gray-950 sm:text-[1.75rem] sm:leading-9">
-              Tổng quan vận hành
-            </h1>
-            <p className="mt-2 hidden max-w-2xl text-sm font-medium leading-6 text-gray-600 sm:block">
-              Theo dõi nhân sự, năng suất ca làm và phân bổ vai trò trong một
-              màn hình.
-            </p>
+      <section className="flex flex-col gap-4 border-b border-slate-200 pb-5 lg:flex-row lg:items-end lg:justify-between">
+        <div className="min-w-0">
+          <p className="text-sm font-medium text-slate-500">{dashboardDateLabel}</p>
+          <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl">
+            Bảng điều khiển
+          </h1>
+          <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm font-medium text-slate-600" aria-live="polite">
+            {loading ? (
+              <span className="inline-flex items-center gap-2"><span className="h-2 w-2 animate-pulse rounded-full bg-indigo-500" />Đang đồng bộ dữ liệu</span>
+            ) : totals.todayMissing > 0 ? (
+              <span className="inline-flex items-center gap-2 text-amber-800"><span className="h-2 w-2 rounded-full bg-amber-500" />{formatNumber(totals.todayMissing)} ca chưa chấm công</span>
+            ) : (
+              <span className="inline-flex items-center gap-2 text-emerald-800"><span className="h-2 w-2 rounded-full bg-emerald-500" />Chấm công hôm nay đang ổn định</span>
+            )}
+            <span>{formatNumber(totals.workingEmployees)} nhân viên đang trong ca</span>
           </div>
-          <div className="flex flex-wrap gap-2">
+        </div>
+        <div className="flex flex-wrap gap-2">
             <Button
               variant="outlined"
               size="sm"
@@ -1091,10 +1103,10 @@ export default function Dashboard() {
                 setDraftCards(selectedCards);
                 setCardModalOpen(true);
               }}
-              className="flex h-10 items-center gap-2 rounded-lg border-slate-300 bg-white normal-case text-slate-700 shadow-none transition hover:border-slate-400 hover:bg-slate-50"
+              className="flex h-11 items-center gap-2 rounded-lg border-slate-300 bg-white normal-case text-slate-700 shadow-none transition hover:border-indigo-300 hover:bg-indigo-50"
             >
               <AdjustmentsHorizontalIcon className="h-4 w-4" />
-              Chọn thẻ hiển thị
+              Chọn chỉ số
             </Button>
             <Button
               size="sm"
@@ -1102,14 +1114,13 @@ export default function Dashboard() {
               disabled={loading}
               aria-label="Làm mới dữ liệu"
               title="Làm mới dữ liệu"
-              className="flex h-10 items-center justify-center gap-2 rounded-lg bg-gray-500 px-4 normal-case text-white shadow-none transition hover:bg-blue-700 hover:shadow-none disabled:opacity-60"
+              className="flex h-11 items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 normal-case text-white shadow-none transition hover:bg-indigo-700 hover:shadow-none disabled:opacity-60"
             >
               <ArrowPathIcon
                 className={`h-4 w-4 ${loading ? "animate-spin" : ""}`}
               />
               <span>{loading ? "Đang cập nhật" : "Làm mới"}</span>
             </Button>
-          </div>
         </div>
       </section>
 
@@ -1119,29 +1130,29 @@ export default function Dashboard() {
         onRetry={fetchDashboard}
       />
 
-      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Các chỉ số chính">
         {selectedCards.slice(0, 4).map((key) => {
           const card = metricCards[key];
           const Icon = card.icon;
           return (
             <Card
               key={key}
-              className="group overflow-hidden rounded-xl border border-slate-200/80 bg-white p-5 shadow-sm shadow-slate-900/5 transition duration-200 hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md"
+              className="group overflow-hidden rounded-xl border border-slate-200 bg-white p-5 shadow-sm shadow-slate-900/5 transition duration-200 hover:border-indigo-200 hover:shadow-md"
             >
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <Typography className="truncate text-sm font-semibold text-gray-500">
+                  <Typography className="truncate text-sm font-semibold text-slate-500">
                     {card.label}
                   </Typography>
-                  <div className="mt-3 text-3xl font-bold tracking-tight text-gray-950">
+                  <div className="mt-3 font-mono text-3xl font-bold tracking-tight text-slate-950">
                     {card.value}
                   </div>
-                  <Typography className="mt-2 text-xs font-medium text-gray-500">
+                  <Typography className="mt-2 text-xs font-medium text-slate-500">
                     {card.detail}
                   </Typography>
                 </div>
                 <div
-                  className={`rounded-lg p-3 transition duration-200 group-hover:scale-105 ${toneClasses[card.tone]}`}
+                  className={`rounded-xl p-3 transition duration-200 group-hover:scale-105 ${toneClasses[card.tone]}`}
                 >
                   <Icon className="h-6 w-6" />
                 </div>

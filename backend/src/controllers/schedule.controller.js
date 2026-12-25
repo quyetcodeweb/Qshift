@@ -12,149 +12,8 @@ import {
 } from "../services/scheduleExport.service.js";
 import { sendUserEmail } from "../services/emailNotification.service.js";
 
-async function ensureDraftTables() {
-  await database.query(`
-    CREATE TABLE IF NOT EXISTS roles (
-      role_id INT AUTO_INCREMENT PRIMARY KEY,
-      role_name VARCHAR(100) UNIQUE NOT NULL,
-      description TEXT,
-      color VARCHAR(20),
-      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    )
-  `);
-
-  await database.query(`
-    CREATE TABLE IF NOT EXISTS draft_schedules (
-      draft_id INT AUTO_INCREMENT PRIMARY KEY,
-      name VARCHAR(255) NOT NULL,
-      month INT NOT NULL,
-      year INT NOT NULL,
-      created_by INT,
-      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-      FOREIGN KEY (created_by) REFERENCES users(user_id) ON DELETE SET NULL
-    )
-  `);
-
-  await database.query(`
-    CREATE TABLE IF NOT EXISTS draft_schedule_items (
-      id INT AUTO_INCREMENT PRIMARY KEY,
-      draft_id INT NOT NULL,
-      employee_id INT NOT NULL,
-      shift_id INT NOT NULL,
-      work_date DATE NOT NULL,
-      role_id INT,
-      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-      FOREIGN KEY (draft_id) REFERENCES draft_schedules(draft_id) ON DELETE CASCADE,
-      FOREIGN KEY (employee_id) REFERENCES employees(employee_id),
-      FOREIGN KEY (shift_id) REFERENCES shifts(shift_id),
-      FOREIGN KEY (role_id) REFERENCES roles(role_id) ON DELETE SET NULL
-    )
-  `);
-}
-
-async function ensureScheduleSettingsColumns() {
-  await database.query(`
-    CREATE TABLE IF NOT EXISTS schedule_settings (
-      setting_id INT PRIMARY KEY AUTO_INCREMENT,
-      balance_scheduling BOOLEAN DEFAULT FALSE,
-      prefer_consecutive_shifts BOOLEAN DEFAULT FALSE,
-      balance_by_workday BOOLEAN DEFAULT FALSE,
-      allow_role_fallback BOOLEAN DEFAULT FALSE,
-      productivity_attention BOOLEAN DEFAULT FALSE,
-      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-      updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-    )
-  `);
-
-  await ensureColumnExists(
-    "schedule_settings",
-    "balance_by_workday",
-    "BOOLEAN DEFAULT FALSE"
-  );
-  await ensureColumnExists(
-    "schedule_settings",
-    "allow_role_fallback",
-    "BOOLEAN DEFAULT FALSE"
-  );
-  await ensureColumnExists(
-    "schedule_settings",
-    "productivity_attention",
-    "BOOLEAN DEFAULT FALSE"
-  );
-}
-
-async function ensureColumnExists(tableName, columnName, columnDefinition) {
-  const [columns] = await database.query(
-    `
-      SELECT COLUMN_NAME
-      FROM INFORMATION_SCHEMA.COLUMNS
-      WHERE TABLE_SCHEMA = DATABASE()
-        AND TABLE_NAME = ?
-        AND COLUMN_NAME = ?
-    `,
-    [tableName, columnName]
-  );
-
-  if (columns.length > 0) {
-    return;
-  }
-
-  await database.query(
-    `ALTER TABLE \`${tableName}\` ADD COLUMN \`${columnName}\` ${columnDefinition}`
-  );
-}
-
-async function ensureScheduleNotesTable() {
-  await database.query(`
-    CREATE TABLE IF NOT EXISTS schedule_notes (
-      note_id INT AUTO_INCREMENT PRIMARY KEY,
-      work_date DATE NOT NULL,
-      title VARCHAR(255) NOT NULL,
-      color VARCHAR(20) DEFAULT '#2563eb',
-      created_by INT NULL,
-      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-      FOREIGN KEY (created_by) REFERENCES users(user_id) ON DELETE SET NULL,
-      INDEX idx_schedule_notes_work_date (work_date)
-    )
-  `);
-}
-
-async function ensureSupplementalRequestTable() {
-  await database.query(`
-    CREATE TABLE IF NOT EXISTS roles (
-      role_id INT AUTO_INCREMENT PRIMARY KEY,
-      role_name VARCHAR(100) UNIQUE NOT NULL,
-      description TEXT,
-      color VARCHAR(20),
-      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    )
-  `);
-
-  await database.query(`
-    CREATE TABLE IF NOT EXISTS supplemental_shift_requests (
-      request_id INT AUTO_INCREMENT PRIMARY KEY,
-      shift_id INT NOT NULL,
-      work_date DATE NOT NULL,
-      role_id INT NULL,
-      status VARCHAR(20) DEFAULT 'OPEN',
-      created_by INT NULL,
-      filled_by_employee_id INT NULL,
-      schedule_id INT NULL,
-      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-      filled_at DATETIME NULL,
-      FOREIGN KEY (shift_id) REFERENCES shifts(shift_id) ON DELETE CASCADE,
-      FOREIGN KEY (role_id) REFERENCES roles(role_id) ON DELETE SET NULL,
-      FOREIGN KEY (created_by) REFERENCES users(user_id) ON DELETE SET NULL,
-      FOREIGN KEY (filled_by_employee_id) REFERENCES employees(employee_id) ON DELETE SET NULL,
-      FOREIGN KEY (schedule_id) REFERENCES schedules(schedule_id) ON DELETE SET NULL,
-      INDEX idx_supplemental_work_date (work_date),
-      INDEX idx_supplemental_status (status)
-    )
-  `);
-}
-
 async function getUserRole(userId) {
-  const [rows] = await database.query("SELECT role FROM users WHERE user_id = ?", [
+  const { rows } = await database.query("SELECT role FROM users WHERE user_id = $1", [
     userId,
   ]);
   return rows[0]?.role || null;
@@ -206,12 +65,12 @@ async function ensureSupplementalRequestIsFuture(request) {
     throw badRequest("Không thể gửi yêu cầu bổ sung cho ngày đã qua");
   }
 
-  const [rows] = await database.query(
+  const { rows } = await database.query(
     `SELECT shift_name,
-            TIME_FORMAT(start_time, '%H:%i') AS start_time,
-            TIMESTAMP(?, start_time) <= CONVERT_TZ(UTC_TIMESTAMP(), '+00:00', '+07:00') AS is_expired
+            TO_CHAR(start_time, 'HH24:MI') AS start_time,
+            ($1::date + start_time) <= (NOW() AT TIME ZONE 'Asia/Ho_Chi_Minh') AS is_expired
      FROM shifts
-     WHERE shift_id = ?`,
+     WHERE shift_id = $2`,
     [request.work_date, request.shift_id]
   );
 
@@ -227,18 +86,17 @@ async function ensureSupplementalRequestIsFuture(request) {
 }
 
 async function cancelExpiredSupplementalRequests() {
-  await ensureSupplementalRequestTable();
 
-  const [expiredRequests] = await database.query(
+  const { rows: expiredRequests } = await database.query(
     `SELECT sr.request_id,
-            DATE_FORMAT(sr.work_date, '%Y-%m-%d') AS work_date,
+            TO_CHAR(sr.work_date, 'YYYY-MM-DD') AS work_date,
             sh.shift_name,
-            TIME_FORMAT(sh.start_time, '%H:%i') AS start_time,
-            TIME_FORMAT(sh.end_time, '%H:%i') AS end_time
+            TO_CHAR(sh.start_time, 'HH24:MI') AS start_time,
+            TO_CHAR(sh.end_time, 'HH24:MI') AS end_time
      FROM supplemental_shift_requests sr
      JOIN shifts sh ON sr.shift_id = sh.shift_id
      WHERE sr.status = 'OPEN'
-       AND TIMESTAMP(sr.work_date, sh.start_time) <= CONVERT_TZ(UTC_TIMESTAMP(), '+00:00', '+07:00')
+       AND (sr.work_date + sh.start_time) <= (NOW() AT TIME ZONE 'Asia/Ho_Chi_Minh')
      ORDER BY sr.work_date ASC, sh.start_time ASC`
   );
 
@@ -247,12 +105,11 @@ async function cancelExpiredSupplementalRequests() {
   }
 
   const ids = expiredRequests.map((request) => request.request_id);
-  const placeholders = ids.map(() => "?").join(",");
   await database.query(
     `UPDATE supplemental_shift_requests
      SET status = 'CANCELLED_EXPIRED'
-     WHERE request_id IN (${placeholders}) AND status = 'OPEN'`,
-    ids
+     WHERE request_id = ANY($1::int[]) AND status = 'OPEN'`,
+    [ids]
   );
 
   const preview = expiredRequests
@@ -275,14 +132,14 @@ async function cancelExpiredSupplementalRequests() {
 }
 
 async function notifyEmployees(message, type, refId = null) {
-  const [employees] = await database.query(
+  const { rows: employees } = await database.query(
     "SELECT user_id FROM employees WHERE user_id IS NOT NULL"
   );
 
   for (const employee of employees) {
     await database.query(
       `INSERT INTO notifications (user_id, message, type, ref_id)
-       VALUES (?, ?, ?, ?)`,
+       VALUES ($1, $2, $3, $4)`,
       [employee.user_id, message, type, refId]
     );
     await sendScheduleNotificationEmail(employee.user_id, type, message);
@@ -290,12 +147,12 @@ async function notifyEmployees(message, type, refId = null) {
 }
 
 async function notifyAdmins(message, type, refId = null) {
-  const [admins] = await database.query("SELECT user_id FROM users WHERE role = 'ADMIN'");
+  const { rows: admins } = await database.query("SELECT user_id FROM users WHERE role = 'ADMIN'");
 
   for (const admin of admins) {
     await database.query(
       `INSERT INTO notifications (user_id, message, type, ref_id)
-       VALUES (?, ?, ?, ?)`,
+       VALUES ($1, $2, $3, $4)`,
       [admin.user_id, message, type, refId]
     );
     await sendScheduleNotificationEmail(admin.user_id, type, message);
@@ -308,7 +165,6 @@ async function createSupplementalRequests({
   notify = true,
   connection = database,
 }) {
-  await ensureSupplementalRequestTable();
 
   const normalizedRequests = (Array.isArray(requests) ? requests : [])
     .map((request) => ({
@@ -328,13 +184,13 @@ async function createSupplementalRequests({
 
   for (const request of normalizedRequests) {
     for (let index = 0; index < request.count; index += 1) {
-      const [result] = await connection.query(
+      const result = await connection.query(
         `INSERT INTO supplemental_shift_requests (shift_id, work_date, role_id, created_by)
-         VALUES (?, ?, ?, ?)`,
+         VALUES ($1, $2, $3, $4) RETURNING request_id`,
         [request.shift_id, request.work_date, request.role_id, userId]
       );
       created += 1;
-      createdIds.push(result.insertId);
+      createdIds.push(result.rows[0].request_id);
     }
   }
 
@@ -386,8 +242,8 @@ export async function autoGenerate(req, res) {
     }
 
     // Validate admin role
-    const [admins] = await database.query(
-      "SELECT role FROM users WHERE user_id = ?",
+    const { rows: admins } = await database.query(
+      "SELECT role FROM users WHERE user_id = $1",
       [userId]
     );
 
@@ -469,27 +325,15 @@ export async function publishSchedule(req, res) {
 
     console.log("[publishSchedule] Published successfully");
 
-    // Debug: Check what was actually inserted
-    const [checkSchedules] = await database.query(
-      `SELECT 
-        COUNT(*) as total,
-        GROUP_CONCAT(DISTINCT DATE_FORMAT(work_date, '%Y-%m-%d')) as dates,
-        GROUP_CONCAT(DISTINCT status) as statuses
-      FROM schedules
-      WHERE YEAR(work_date) = ? AND MONTH(work_date) = ? AND status = 'PUBLISHED'`,
-      [year, month]
-    );
-    console.log("[publishSchedule] After publishing - schedules for month:", JSON.stringify(checkSchedules?.[0], null, 2));
-
     // Send notifications to all employees
-    const [employees] = await database.query(
+    const { rows: employees } = await database.query(
       "SELECT user_id FROM employees"
     );
 
     for (const emp of employees) {
       await database.query(
         `INSERT INTO notifications (user_id, type, message, ref_id)
-         VALUES (?, ?, ?, ?)`,
+         VALUES ($1, $2, $3, $4)`,
         [
           emp.user_id,
           "SCHEDULE_PUBLISHED",
@@ -581,8 +425,8 @@ export async function getCurrentSchedules(req, res) {
       endDate,
     });
 
-    const [userRole] = await database.query(
-      "SELECT role FROM users WHERE user_id = ?",
+    const { rows: userRole } = await database.query(
+      "SELECT role FROM users WHERE user_id = $1",
       [userId]
     );
 
@@ -620,27 +464,25 @@ export async function getScheduleNotes(req, res) {
       return res.status(401).json({ message: "Invalid user" });
     }
 
-    await ensureScheduleNotesTable();
-
     const conditions = [];
     const params = [];
 
     if (req.query.startDate) {
-      conditions.push("work_date >= ?");
+      conditions.push(`work_date >= $${params.length + 1}`);
       params.push(req.query.startDate);
     }
     if (req.query.endDate) {
-      conditions.push("work_date <= ?");
+      conditions.push(`work_date <= $${params.length + 1}`);
       params.push(req.query.endDate);
     }
 
     const whereClause = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
-    const [rows] = await database.query(
+    const { rows } = await database.query(
       `SELECT note_id,
-              DATE_FORMAT(work_date, '%Y-%m-%d') AS work_date,
+              TO_CHAR(work_date, 'YYYY-MM-DD') AS work_date,
               title,
               color,
-              DATE_FORMAT(created_at, '%Y-%m-%d %H:%i:%s') AS created_at
+              TO_CHAR(created_at AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD HH24:MI:SS') AS created_at
        FROM schedule_notes
        ${whereClause}
        ORDER BY work_date ASC, created_at ASC`,
@@ -657,16 +499,14 @@ export async function getScheduleNotes(req, res) {
 export async function createScheduleNote(req, res) {
   try {
     const userId = req.user?.user_id;
-    const [admins] = await database.query(
-      "SELECT role FROM users WHERE user_id = ?",
+    const { rows: admins } = await database.query(
+      "SELECT role FROM users WHERE user_id = $1",
       [userId]
     );
 
     if (!admins.length || admins[0].role !== "ADMIN") {
       return res.status(403).json({ message: "Chỉ admin có thể gửi thông báo lịch" });
     }
-
-    await ensureScheduleNotesTable();
 
     const dates = Array.isArray(req.body.dates)
       ? [...new Set(req.body.dates.map((date) => String(date).slice(0, 10)).filter(Boolean))]
@@ -683,16 +523,16 @@ export async function createScheduleNote(req, res) {
     for (const workDate of dates) {
       await database.query(
         `INSERT INTO schedule_notes (work_date, title, color, created_by)
-         VALUES (?, ?, ?, ?)`,
+         VALUES ($1, $2, $3, $4)`,
         [workDate, title, color, userId]
       );
     }
 
-    const [employees] = await database.query("SELECT user_id FROM employees WHERE user_id IS NOT NULL");
+    const { rows: employees } = await database.query("SELECT user_id FROM employees WHERE user_id IS NOT NULL");
     for (const employee of employees) {
       await database.query(
         `INSERT INTO notifications (user_id, message, type, ref_id)
-         VALUES (?, ?, 'SCHEDULE_NOTE', NULL)`,
+         VALUES ($1, $2, 'SCHEDULE_NOTE', NULL)`,
         [employee.user_id, `Thông báo lịch: ${title} (${dates.join(", ")})`]
       );
       await sendScheduleNotificationEmail(
@@ -711,29 +551,28 @@ export async function createScheduleNote(req, res) {
 
 export async function getSupplementalRequests(req, res) {
   try {
-    await ensureSupplementalRequestTable();
     await cancelExpiredSupplementalRequests();
 
     const conditions = ["sr.status = 'OPEN'"];
     const params = [];
 
     if (req.query.startDate) {
-      conditions.push("sr.work_date >= ?");
+      conditions.push(`sr.work_date >= $${params.length + 1}`);
       params.push(req.query.startDate);
     }
     if (req.query.endDate) {
-      conditions.push("sr.work_date <= ?");
+      conditions.push(`sr.work_date <= $${params.length + 1}`);
       params.push(req.query.endDate);
     }
 
-    const [rows] = await database.query(
+    const { rows } = await database.query(
       `SELECT sr.request_id,
               sr.shift_id,
               sh.shift_name,
               sh.color,
-              TIME_FORMAT(sh.start_time, '%H:%i:%s') AS start_time,
-              TIME_FORMAT(sh.end_time, '%H:%i:%s') AS end_time,
-              DATE_FORMAT(sr.work_date, '%Y-%m-%d') AS work_date,
+              TO_CHAR(sh.start_time, 'HH24:MI:SS') AS start_time,
+              TO_CHAR(sh.end_time, 'HH24:MI:SS') AS end_time,
+              TO_CHAR(sr.work_date, 'YYYY-MM-DD') AS work_date,
               sr.role_id,
               r.role_name,
               sr.status
@@ -806,59 +645,59 @@ export async function acceptSupplementalRequest(req, res) {
       return res.status(403).json({ message: "Admin không thể đăng ký bổ sung" });
     }
 
-    const [employees] = await database.query(
-      "SELECT employee_id, name, user_id FROM employees WHERE user_id = ?",
+    const { rows: employees } = await database.query(
+      "SELECT employee_id, name, user_id FROM employees WHERE user_id = $1",
       [userId]
     );
     if (!employees.length) {
       return res.status(404).json({ message: "Không tìm thấy nhân viên" });
     }
 
-    await ensureSupplementalRequestTable();
     const requestId = Number(req.params.id);
-    const connection = await database.getConnection();
+    let accepted;
+    const connection = await database.connect();
 
     try {
-      await connection.beginTransaction();
+      await connection.query("BEGIN");
 
-      const [requests] = await connection.query(
+      const { rows: requests } = await connection.query(
         `SELECT sr.request_id,
                 sr.shift_id,
                 sr.role_id,
-                DATE_FORMAT(sr.work_date, '%Y-%m-%d') AS work_date,
+                TO_CHAR(sr.work_date, 'YYYY-MM-DD') AS work_date,
                 sr.status,
                 sh.shift_name,
-                TIME_FORMAT(sh.start_time, '%H:%i') AS start_time,
-                TIME_FORMAT(sh.end_time, '%H:%i') AS end_time
+                TO_CHAR(sh.start_time, 'HH24:MI') AS start_time,
+                TO_CHAR(sh.end_time, 'HH24:MI') AS end_time
          FROM supplemental_shift_requests sr
          JOIN shifts sh ON sr.shift_id = sh.shift_id
-         WHERE sr.request_id = ?
-         FOR UPDATE`,
+         WHERE sr.request_id = $1
+         FOR UPDATE OF sr`,
         [requestId]
       );
 
       const request = requests[0];
       if (!request || request.status !== "OPEN") {
-        await connection.rollback();
+        await connection.query("ROLLBACK");
         return res.status(400).json({ message: "Yeu cau nay khong con mo" });
       }
 
       const employee = employees[0];
-      const [existing] = await connection.query(
+      const { rows: existing } = await connection.query(
         `SELECT schedule_id
          FROM schedules
-         WHERE employee_id = ? AND shift_id = ? AND work_date = ? AND status = 'PUBLISHED'`,
+         WHERE employee_id = $1 AND shift_id = $2 AND work_date = $3 AND status = 'PUBLISHED'`,
         [employee.employee_id, request.shift_id, request.work_date]
       );
 
       if (existing.length) {
-        await connection.rollback();
+        await connection.query("ROLLBACK");
         return res.status(400).json({ message: "Ban da co ca lam nay" });
       }
 
-      const [inserted] = await connection.query(
+      const inserted = await connection.query(
         `INSERT INTO schedules (employee_id, shift_id, work_date, role_id, status)
-         VALUES (?, ?, ?, ?, 'PUBLISHED')`,
+         VALUES ($1, $2, $3, $4, 'PUBLISHED') RETURNING schedule_id`,
         [
           employee.employee_id,
           request.shift_id,
@@ -870,41 +709,43 @@ export async function acceptSupplementalRequest(req, res) {
       await connection.query(
         `UPDATE supplemental_shift_requests
          SET status = 'FILLED',
-             filled_by_employee_id = ?,
-             schedule_id = ?,
+             filled_by_employee_id = $1,
+             schedule_id = $2,
              filled_at = NOW()
-         WHERE request_id = ?`,
-        [employee.employee_id, inserted.insertId, requestId]
+         WHERE request_id = $3`,
+        [employee.employee_id, inserted.rows[0].schedule_id, requestId]
       );
 
-      await connection.commit();
-
-      const shiftText = `${request.shift_name} (${request.start_time} - ${request.end_time})`;
-      await database.query(
-        `INSERT INTO notifications (user_id, message, type, ref_id)
-         VALUES (?, ?, 'SUPPLEMENTAL_SHIFT_ACCEPTED', ?)`,
-        [
-          employee.user_id,
-          `Bạn đã đăng ký bổ sung ${shiftText} ngày ${request.work_date}.`,
-          requestId,
-        ]
-      );
-      await notifyAdmins(
-        `${employee.name} đã đăng ký bổ sung ${shiftText} ngày ${request.work_date}.`,
-        "SUPPLEMENTAL_SHIFT_ACCEPTED",
-        requestId
-      );
-
-      res.json({
-        message: "Đã đăng ký bổ sung ca làm",
-        schedule_id: inserted.insertId,
-      });
+      await connection.query("COMMIT");
+      accepted = { request, employee, scheduleId: inserted.rows[0].schedule_id };
     } catch (error) {
-      await connection.rollback();
+      await connection.query("ROLLBACK");
       throw error;
     } finally {
       connection.release();
     }
+
+    const { request, employee, scheduleId } = accepted;
+    const shiftText = `${request.shift_name} (${request.start_time} - ${request.end_time})`;
+    await database.query(
+      `INSERT INTO notifications (user_id, message, type, ref_id)
+       VALUES ($1, $2, 'SUPPLEMENTAL_SHIFT_ACCEPTED', $3)`,
+      [
+        employee.user_id,
+        `Bạn đã đăng ký bổ sung ${shiftText} ngày ${request.work_date}.`,
+        requestId,
+      ]
+    );
+    await notifyAdmins(
+      `${employee.name} đã đăng ký bổ sung ${shiftText} ngày ${request.work_date}.`,
+      "SUPPLEMENTAL_SHIFT_ACCEPTED",
+      requestId
+    );
+
+    res.json({
+      message: "Đã đăng ký bổ sung ca làm",
+      schedule_id: scheduleId,
+    });
   } catch (error) {
     console.error("[acceptSupplementalRequest] Error:", error);
     res.status(500).json({ message: error.message });
@@ -921,17 +762,16 @@ export async function deleteSupplementalRequest(req, res) {
     );
     if (!isAdmin) return;
 
-    await ensureSupplementalRequestTable();
     const requestId = Number(req.params.id);
 
-    const [result] = await database.query(
+    const result = await database.query(
       `UPDATE supplemental_shift_requests
        SET status = 'CANCELLED'
-       WHERE request_id = ? AND status = 'OPEN'`,
+       WHERE request_id = $1 AND status = 'OPEN'`,
       [requestId]
     );
 
-    if (result.affectedRows === 0) {
+    if (result.rowCount === 0) {
       return res.status(404).json({ message: "Không tìm thấy yêu cầu mở" });
     }
 
@@ -953,27 +793,27 @@ async function getSchedulesByFilters({
   const params = [];
 
   if (employeeId) {
-    conditions.push("s.employee_id = ?");
+    conditions.push(`s.employee_id = $${params.length + 1}`);
     params.push(employeeId);
   }
 
   if (month) {
-    conditions.push("MONTH(s.work_date) = ?");
+    conditions.push(`EXTRACT(MONTH FROM s.work_date) = $${params.length + 1}`);
     params.push(month);
   }
 
   if (year) {
-    conditions.push("YEAR(s.work_date) = ?");
+    conditions.push(`EXTRACT(YEAR FROM s.work_date) = $${params.length + 1}`);
     params.push(year);
   }
 
   if (startDate) {
-    conditions.push("s.work_date >= ?");
+    conditions.push(`s.work_date >= $${params.length + 1}`);
     params.push(startDate);
   }
 
   if (endDate) {
-    conditions.push("s.work_date <= ?");
+    conditions.push(`s.work_date <= $${params.length + 1}`);
     params.push(endDate);
   }
 
@@ -981,7 +821,7 @@ async function getSchedulesByFilters({
     ? `WHERE ${conditions.join(" AND ")}`
     : "";
 
-  const [schedules] = await database.query(
+  const { rows: schedules } = await database.query(
     `SELECT 
       s.schedule_id,
       s.employee_id,
@@ -989,9 +829,9 @@ async function getSchedulesByFilters({
       s.shift_id,
       sh.shift_name,
       sh.color,
-      TIME_FORMAT(sh.start_time, '%H:%i:%s') as start_time,
-      TIME_FORMAT(sh.end_time, '%H:%i:%s') as end_time,
-      DATE_FORMAT(s.work_date, '%Y-%m-%d') as work_date,
+      TO_CHAR(sh.start_time, 'HH24:MI:SS') as start_time,
+      TO_CHAR(sh.end_time, 'HH24:MI:SS') as end_time,
+      TO_CHAR(s.work_date, 'YYYY-MM-DD') as work_date,
       s.status
     FROM schedules s
     LEFT JOIN employees e ON s.employee_id = e.employee_id
@@ -1018,18 +858,18 @@ export async function getAvailability(req, res) {
     console.log("[getAvailability] Fetching availability for", `${numMonth}/${numYear}`);
 
     // Get all availability records for this month/year
-    const [availability] = await database.query(
+    const { rows: availability } = await database.query(
       `SELECT DISTINCT 
         ea.employee_id,
         e.name as employee_name,
         ea.shift_id,
         sh.shift_name,
-        DATE_FORMAT(ea.work_date, '%Y-%m-%d') as work_date
+        TO_CHAR(ea.work_date, 'YYYY-MM-DD') as work_date
       FROM employee_availability ea
       LEFT JOIN employees e ON ea.employee_id = e.employee_id
       LEFT JOIN shifts sh ON ea.shift_id = sh.shift_id
-      WHERE MONTH(ea.work_date) = ? AND YEAR(ea.work_date) = ?
-      ORDER BY ea.work_date, ea.employee_id, ea.shift_id`,
+      WHERE EXTRACT(MONTH FROM ea.work_date) = $1 AND EXTRACT(YEAR FROM ea.work_date) = $2
+      ORDER BY work_date, ea.employee_id, ea.shift_id`,
       [numMonth, numYear]
     );
 
@@ -1098,7 +938,7 @@ export async function getEmployeeStats(req, res) {
     const params = [];
 
     if (startDate && endDate) {
-      joinCondition += " AND s.work_date BETWEEN ? AND ?";
+      joinCondition += " AND s.work_date BETWEEN $1 AND $2";
       params.push(startDate, endDate);
     }
 
@@ -1108,20 +948,20 @@ export async function getEmployeeStats(req, res) {
         e.name,
         e.email,
         COUNT(CASE WHEN s.schedule_id IS NOT NULL THEN 1 END) as total_shifts,
-        SUM(CASE WHEN sh.end_time IS NOT NULL THEN TIME_TO_SEC(TIMEDIFF(sh.end_time, sh.start_time)) / 3600 ELSE 0 END) as total_hours,
+        SUM(CASE WHEN sh.end_time IS NOT NULL THEN EXTRACT(EPOCH FROM (sh.end_time - sh.start_time + CASE WHEN sh.end_time < sh.start_time THEN INTERVAL '1 day' ELSE INTERVAL '0' END)) / 3600 ELSE 0 END) as total_hours,
         MIN(s.work_date) as first_shift_date,
         MAX(s.work_date) as last_shift_date
       FROM employees e
       LEFT JOIN schedules s ON e.employee_id = s.employee_id AND ${joinCondition}
       LEFT JOIN shifts sh ON s.shift_id = sh.shift_id
       GROUP BY e.employee_id, e.name, e.email
-      ORDER BY total_shifts DESC, COALESCE(total_hours, 0) DESC
+      ORDER BY total_shifts DESC, total_hours DESC NULLS LAST
     `;
 
     console.log("[getEmployeeStats] Query:", query);
     console.log("[getEmployeeStats] Params:", params);
 
-    const [stats] = await database.query(query, params);
+    const { rows: stats } = await database.query(query, params);
 
     console.log("[getEmployeeStats] Found", stats.length, "employees");
     console.log("[getEmployeeStats] Sample:", stats.slice(0, 3));
@@ -1154,21 +994,20 @@ export async function saveDraftWithName(req, res) {
     }
 
     console.log(`[saveDraftWithName] Saving draft "${name}" with ${shifts.length} shifts`);
-    await ensureDraftTables();
 
-    const connection = await database.getConnection();
+    const connection = await database.connect();
 
     try {
-      await connection.beginTransaction();
+      await connection.query("BEGIN");
 
       // Create draft record
-      const [draftResult] = await connection.query(
+      const draftResult = await connection.query(
         `INSERT INTO draft_schedules (name, month, year, created_by)
-         VALUES (?, ?, ?, ?)`,
+         VALUES ($1, $2, $3, $4) RETURNING draft_id`,
         [name, month, year, userId]
       );
 
-      const draftId = draftResult.insertId;
+      const draftId = draftResult.rows[0].draft_id;
       console.log(`[saveDraftWithName] Created draft with ID: ${draftId}`);
 
       // Insert draft items
@@ -1182,12 +1021,12 @@ export async function saveDraftWithName(req, res) {
 
         await connection.query(
           `INSERT INTO draft_schedule_items (draft_id, employee_id, shift_id, work_date, role_id)
-           VALUES (?, ?, ?, ?, ?)`,
+           VALUES ($1, $2, $3, $4, $5)`,
           [draftId, employee_id, shift_id, work_date, role_id]
         );
       }
 
-      await connection.commit();
+      await connection.query("COMMIT");
       console.log("[saveDraftWithName] Saved successfully");
 
       res.json({
@@ -1197,7 +1036,7 @@ export async function saveDraftWithName(req, res) {
         count: shifts.length,
       });
     } catch (error) {
-      await connection.rollback();
+      await connection.query("ROLLBACK");
       throw error;
     } finally {
       connection.release();
@@ -1210,9 +1049,8 @@ export async function saveDraftWithName(req, res) {
 
 export async function getDraftsList(req, res) {
   try {
-    await ensureDraftTables();
 
-    const [drafts] = await database.query(
+    const { rows: drafts } = await database.query(
       `SELECT 
         ds.draft_id,
         ds.name,
@@ -1224,7 +1062,7 @@ export async function getDraftsList(req, res) {
       FROM draft_schedules ds
       LEFT JOIN draft_schedule_items dsi ON ds.draft_id = dsi.draft_id
       LEFT JOIN users u ON ds.created_by = u.user_id
-      GROUP BY ds.draft_id
+      GROUP BY ds.draft_id, u.username
       ORDER BY ds.created_at DESC`
     );
 
@@ -1239,12 +1077,11 @@ export async function getDraftsList(req, res) {
 
 export async function getDraftDetail(req, res) {
   try {
-    await ensureDraftTables();
 
     const { draft_id } = req.params;
 
-    const [draft] = await database.query(
-      `SELECT * FROM draft_schedules WHERE draft_id = ?`,
+    const { rows: draft } = await database.query(
+      `SELECT * FROM draft_schedules WHERE draft_id = $1`,
       [draft_id]
     );
 
@@ -1252,7 +1089,7 @@ export async function getDraftDetail(req, res) {
       return res.status(404).json({ message: "Draft not found" });
     }
 
-    const [items] = await database.query(
+    const { rows: items } = await database.query(
       `SELECT 
         dsi.id,
         dsi.draft_id,
@@ -1260,8 +1097,8 @@ export async function getDraftDetail(req, res) {
         e.name as employee_name,
         dsi.shift_id,
         sh.shift_name,
-        TIME_FORMAT(sh.start_time, '%H:%i:%s') as start_time,
-        TIME_FORMAT(sh.end_time, '%H:%i:%s') as end_time,
+        TO_CHAR(sh.start_time, 'HH24:MI:SS') as start_time,
+        TO_CHAR(sh.end_time, 'HH24:MI:SS') as end_time,
         dsi.work_date,
         dsi.role_id,
         r.role_name
@@ -1269,7 +1106,7 @@ export async function getDraftDetail(req, res) {
       LEFT JOIN employees e ON dsi.employee_id = e.employee_id
       LEFT JOIN shifts sh ON dsi.shift_id = sh.shift_id
       LEFT JOIN roles r ON dsi.role_id = r.role_id
-      WHERE dsi.draft_id = ?
+      WHERE dsi.draft_id = $1
       ORDER BY dsi.work_date, dsi.shift_id`,
       [draft_id]
     );
@@ -1288,7 +1125,6 @@ export async function getDraftDetail(req, res) {
 
 export async function updateDraftByName(req, res) {
   try {
-    await ensureDraftTables();
 
     const { draft_id } = req.params;
     const { name, month, year, shifts } = req.body;
@@ -1297,30 +1133,30 @@ export async function updateDraftByName(req, res) {
       return res.status(400).json({ message: "name, month, year, shifts are required" });
     }
 
-    const connection = await database.getConnection();
+    const connection = await database.connect();
 
     try {
-      await connection.beginTransaction();
+      await connection.query("BEGIN");
 
-      const [existing] = await connection.query(
-        "SELECT draft_id FROM draft_schedules WHERE draft_id = ?",
+      const { rows: existing } = await connection.query(
+        "SELECT draft_id FROM draft_schedules WHERE draft_id = $1",
         [draft_id]
       );
 
       if (!existing.length) {
-        await connection.rollback();
+        await connection.query("ROLLBACK");
         return res.status(404).json({ message: "Draft not found" });
       }
 
       await connection.query(
         `UPDATE draft_schedules
-         SET name = ?, month = ?, year = ?
-         WHERE draft_id = ?`,
+         SET name = $1, month = $2, year = $3
+         WHERE draft_id = $4`,
         [name, month, year, draft_id]
       );
 
       await connection.query(
-        "DELETE FROM draft_schedule_items WHERE draft_id = ?",
+        "DELETE FROM draft_schedule_items WHERE draft_id = $1",
         [draft_id]
       );
 
@@ -1338,15 +1174,15 @@ export async function updateDraftByName(req, res) {
 
         await connection.query(
           `INSERT INTO draft_schedule_items (draft_id, employee_id, shift_id, work_date, role_id)
-           VALUES (?, ?, ?, ?, ?)`,
+           VALUES ($1, $2, $3, $4, $5)`,
           [draft_id, employee_id, shift_id, String(work_date).slice(0, 10), role_id || null]
         );
       }
 
-      await connection.commit();
+      await connection.query("COMMIT");
       res.json({ message: "Bản nháp đã được cập nhật", count: shifts.length });
     } catch (error) {
-      await connection.rollback();
+      await connection.query("ROLLBACK");
       throw error;
     } finally {
       connection.release();
@@ -1359,14 +1195,13 @@ export async function updateDraftByName(req, res) {
 
 export async function deleteDraftByName(req, res) {
   try {
-    await ensureDraftTables();
 
     const { draft_id } = req.params;
 
     console.log("[deleteDraftByName] Deleting draft", draft_id);
 
     await database.query(
-      `DELETE FROM draft_schedules WHERE draft_id = ?`,
+      `DELETE FROM draft_schedules WHERE draft_id = $1`,
       [draft_id]
     );
 
@@ -1383,8 +1218,8 @@ export async function createSingleSchedule(req, res) {
     const userId = req.user?.user_id;
 
     // Validate admin role
-    const [admins] = await database.query(
-      "SELECT role FROM users WHERE user_id = ?",
+    const { rows: admins } = await database.query(
+      "SELECT role FROM users WHERE user_id = $1",
       [userId]
     );
 
@@ -1408,21 +1243,21 @@ export async function createSingleSchedule(req, res) {
     if (scheduleStatus === "PUBLISHED") {
       await database.query(
         `DELETE FROM schedules
-         WHERE employee_id = ? AND shift_id = ? AND work_date = ? AND status = 'DRAFT'`,
+         WHERE employee_id = $1 AND shift_id = $2 AND work_date = $3 AND status = 'DRAFT'`,
         [employee_id, shift_id, work_date]
       );
     }
 
-    const [result] = await database.query(
+    const result = await database.query(
       `INSERT INTO schedules (employee_id, shift_id, work_date, status)
-       VALUES (?, ?, ?, ?)
-       ON DUPLICATE KEY UPDATE status = VALUES(status)`,
+       VALUES ($1, $2, $3, $4)
+       ON CONFLICT (employee_id, work_date, shift_id, status) DO UPDATE SET status = EXCLUDED.status RETURNING schedule_id`,
       [employee_id, shift_id, work_date, scheduleStatus]
     );
 
     res.json({
       message: "Đã thêm ca làm thành công",
-      schedule_id: result.insertId || result.affectedRows,
+      schedule_id: result.rows[0].schedule_id,
     });
   } catch (error) {
     console.error("[createSingleSchedule] Error:", error);
@@ -1437,8 +1272,8 @@ export async function updateSingleSchedule(req, res) {
     const userId = req.user?.user_id;
 
     // Validate admin role
-    const [admins] = await database.query(
-      "SELECT role FROM users WHERE user_id = ?",
+    const { rows: admins } = await database.query(
+      "SELECT role FROM users WHERE user_id = $1",
       [userId]
     );
 
@@ -1449,14 +1284,14 @@ export async function updateSingleSchedule(req, res) {
     console.log("[updateSingleSchedule] Updating schedule", id, ":", { employee_id, shift_id, work_date });
 
     const scheduleStatus = status === "DRAFT" ? "DRAFT" : "PUBLISHED";
-    const [result] = await database.query(
+    const result = await database.query(
       `UPDATE schedules 
-       SET employee_id = ?, shift_id = ?, work_date = ?, status = ?
-       WHERE schedule_id = ?`,
+       SET employee_id = $1, shift_id = $2, work_date = $3, status = $4
+       WHERE schedule_id = $5`,
       [employee_id, shift_id, work_date, scheduleStatus, id]
     );
 
-    if (result.affectedRows === 0) {
+    if (result.rowCount === 0) {
       return res.status(404).json({ message: "Không tìm thấy ca làm" });
     }
 
@@ -1473,8 +1308,8 @@ export async function deleteSingleSchedule(req, res) {
     const userId = req.user?.user_id;
 
     // Validate admin role
-    const [admins] = await database.query(
-      "SELECT role FROM users WHERE user_id = ?",
+    const { rows: admins } = await database.query(
+      "SELECT role FROM users WHERE user_id = $1",
       [userId]
     );
 
@@ -1484,12 +1319,12 @@ export async function deleteSingleSchedule(req, res) {
 
     console.log("[deleteSingleSchedule] Deleting schedule", id);
 
-    const [result] = await database.query(
-      `DELETE FROM schedules WHERE schedule_id = ?`,
+    const result = await database.query(
+      `DELETE FROM schedules WHERE schedule_id = $1`,
       [id]
     );
 
-    if (result.affectedRows === 0) {
+    if (result.rowCount === 0) {
       return res.status(404).json({ message: "Không tìm thấy ca làm" });
     }
 
@@ -1505,8 +1340,8 @@ export async function getScheduleSettings(req, res) {
     const userId = req.user?.user_id;
 
     // Validate admin role
-    const [admins] = await database.query(
-      "SELECT role FROM users WHERE user_id = ?",
+    const { rows: admins } = await database.query(
+      "SELECT role FROM users WHERE user_id = $1",
       [userId]
     );
 
@@ -1514,9 +1349,7 @@ export async function getScheduleSettings(req, res) {
       return res.status(403).json({ message: "Chỉ admin có thể xem cài đặt" });
     }
 
-    await ensureScheduleSettingsColumns();
-
-    const [settings] = await database.query(
+    const { rows: settings } = await database.query(
       `SELECT * FROM schedule_settings LIMIT 1`
     );
 
@@ -1558,8 +1391,8 @@ export async function saveScheduleSettings(req, res) {
     const userId = req.user?.user_id;
 
     // Validate admin role
-    const [admins] = await database.query(
-      "SELECT role FROM users WHERE user_id = ?",
+    const { rows: admins } = await database.query(
+      "SELECT role FROM users WHERE user_id = $1",
       [userId]
     );
 
@@ -1567,7 +1400,6 @@ export async function saveScheduleSettings(req, res) {
       return res.status(403).json({ message: "Chỉ admin có thể lưu cài đặt" });
     }
 
-    await ensureScheduleSettingsColumns();
 
     console.log("[saveScheduleSettings] Saving settings:", {
       balance_scheduling,
@@ -1578,14 +1410,14 @@ export async function saveScheduleSettings(req, res) {
     });
 
     // Check if settings exist
-    const [existing] = await database.query(
+    const { rows: existing } = await database.query(
       `SELECT * FROM schedule_settings LIMIT 1`
     );
 
     if (existing.length === 0) {
       await database.query(
         `INSERT INTO schedule_settings (balance_scheduling, prefer_consecutive_shifts, balance_by_workday, allow_role_fallback, productivity_attention)
-         VALUES (?, ?, ?, ?, ?)`,
+         VALUES ($1, $2, $3, $4, $5)`,
         [
           balance_scheduling,
           prefer_consecutive_shifts,
@@ -1596,7 +1428,7 @@ export async function saveScheduleSettings(req, res) {
       );
     } else {
       await database.query(
-        `UPDATE schedule_settings SET balance_scheduling = ?, prefer_consecutive_shifts = ?, balance_by_workday = ?, allow_role_fallback = ?, productivity_attention = ?`,
+        `UPDATE schedule_settings SET balance_scheduling = $1, prefer_consecutive_shifts = $2, balance_by_workday = $3, allow_role_fallback = $4, productivity_attention = $5`,
         [
           balance_scheduling,
           prefer_consecutive_shifts,

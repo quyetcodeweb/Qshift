@@ -10,8 +10,8 @@ export const verifyToken = async (req, res, next) => {
 
   try {
     const decoded = jwt.verify(token.slice("Bearer ".length), process.env.JWT_SECRET);
-    const [users] = await database.query(
-      "SELECT user_id, role, status FROM users WHERE user_id = ?",
+    const { rows: users } = await database.query(
+      "SELECT user_id, role, status FROM users WHERE user_id = $1",
       [decoded.user_id]
     );
     const user = users[0];

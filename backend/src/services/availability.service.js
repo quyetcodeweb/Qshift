@@ -260,8 +260,8 @@ export const approveRequest = async (id) => {
 
   let empId = r.employee_id;
   if (!empId && r.user_id) {
-    const [emps] = await db.query(
-      "SELECT employee_id FROM employees WHERE user_id=?",
+    const { rows: emps } = await db.query(
+      "SELECT employee_id FROM employees WHERE user_id=$1",
       [r.user_id]
     );
     empId = emps[0]?.employee_id;

@@ -1,6 +1,5 @@
 import express from "express";
 import cors from "cors";
-import dotenv from "dotenv";
 import shiftRoutes from "./routes/shift.routes.js";
 import userRoutes from "./routes/user.routes.js";
 import employeeRoutes from "./routes/employee.routes.js";
@@ -14,13 +13,9 @@ import payrollRoutes from "./routes/payroll.routes.js";
 import shiftSwapRoutes from "./routes/shiftSwap.routes.js";
 import aiRoutes from "./routes/ai.routes.js";
 import pool from "./config/db.js";
-import { runMigrations } from "./utils/migrate.js";
-import { scanMissingAttendanceNotifications } from "./controllers/attendance.controller.js";
 import { verifyAdmin, verifyToken } from "./middlewares/auth.middleware.js";
-dotenv.config();
 
 const app = express();
-const PORT = process.env.PORT || 5000;
 
 const configuredOrigins = (process.env.FRONTEND_URLS || process.env.FRONTEND_URL || "")
   .split(",")
@@ -34,29 +29,15 @@ const allowedOrigins = [
   ...configuredOrigins,
 ];
 
-const isAllowedOrigin = (origin) => {
-  if (!origin) return true;
-  if (allowedOrigins.includes(origin)) return true;
-
-  try {
-    const { protocol } = new URL(origin);
-    return protocol === "https:" && configuredOrigins.includes(origin);
-  } catch {
-    return false;
-  }
-};
-
 app.use(
-  cors({
-    origin(origin, callback) {
-      if (isAllowedOrigin(origin)) {
-        callback(null, true);
-        return;
-      }
-
-      callback(new Error("Not allowed by CORS"));
-    },
-    credentials: true,
+  cors((req, callback) => {
+    const origin = req.get("origin");
+    // Preview deployments and custom domains serve the UI and API together.
+    if (!origin || origin === `https://${req.get("host")}`) {
+      return callback(null, { origin: false });
+    }
+    if (!allowedOrigins.includes(origin)) return callback(new Error("Not allowed by CORS"));
+    callback(null, { origin, credentials: true });
   }),
 );
 app.use(express.json({ limit: "10mb" }));
@@ -67,7 +48,7 @@ app.get("/api/health", (req, res) => {
 
 app.get("/api/db-check", verifyToken, verifyAdmin, async (req, res) => {
   try {
-    const [rows] = await pool.query("SELECT 1 AS result");
+    const { rows } = await pool.query("SELECT 1 AS result");
     res.json({
       success: true,
       data: rows,
@@ -92,11 +73,4 @@ app.use("/api/payroll", payrollRoutes);
 app.use("/api/shift-swaps", shiftSwapRoutes);
 app.use("/api/ai", aiRoutes);
 
-// Run migrations on startup
-await runMigrations();
-scanMissingAttendanceNotifications();
-setInterval(scanMissingAttendanceNotifications, 60 * 1000);
-
-app.listen(PORT, () => {
-  console.log("Server running on port " + PORT);
-});
+export default app;

@@ -1,22 +1,7 @@
 import db from "../config/db.js";
 
-async function ensureShiftColorColumn() {
-  const [columns] = await db.query(
-    `SELECT COLUMN_NAME
-     FROM INFORMATION_SCHEMA.COLUMNS
-     WHERE TABLE_SCHEMA = DATABASE()
-       AND TABLE_NAME = 'shifts'
-       AND COLUMN_NAME = 'color'`
-  );
-
-  if (columns.length === 0) {
-    await db.query("ALTER TABLE shifts ADD COLUMN color VARCHAR(20) DEFAULT '#2563eb'");
-  }
-}
-
 export const getAllShifts = async () => {
-  await ensureShiftColorColumn();
-  const [rows] = await db.query("SELECT * FROM shifts");
+  const { rows } = await db.query("SELECT * FROM shifts");
   return rows;
 };
 
@@ -47,9 +32,9 @@ function rangesOverlap(a, b) {
 }
 
 async function ensureNoShiftOverlap({ start_time, end_time, excludeId = null }) {
-  const [rows] = await db.query(
+  const { rows } = await db.query(
     excludeId
-      ? "SELECT shift_id, shift_name, start_time, end_time FROM shifts WHERE shift_id <> ?"
+      ? "SELECT shift_id, shift_name, start_time, end_time FROM shifts WHERE shift_id <> $1"
       : "SELECT shift_id, shift_name, start_time, end_time FROM shifts",
     excludeId ? [excludeId] : []
   );
@@ -68,79 +53,26 @@ async function ensureNoShiftOverlap({ start_time, end_time, excludeId = null }) 
 }
 
 export const createShift = async ({ shift_name, start_time, end_time, description, color }) => {
-  await ensureShiftColorColumn();
   await ensureNoShiftOverlap({ start_time, end_time });
   await db.query(
-    "INSERT INTO shifts (shift_name, start_time, end_time, description, color) VALUES (?, ?, ?, ?, ?)",
+    "INSERT INTO shifts (shift_name, start_time, end_time, description, color) VALUES ($1, $2, $3, $4, $5)",
     [shift_name, start_time, end_time, description, color || "#2563eb"]
   );
 };
 
 export const updateShift = async (id, { shift_name, start_time, end_time, description, color }) => {
-  await ensureShiftColorColumn();
   await ensureNoShiftOverlap({ start_time, end_time, excludeId: id });
   await db.query(
-    "UPDATE shifts SET shift_name=?, start_time=?, end_time=?, description=?, color=? WHERE shift_id=?",
+    "UPDATE shifts SET shift_name=$1, start_time=$2, end_time=$3, description=$4, color=$5 WHERE shift_id=$6",
     [shift_name, start_time, end_time, description, color || "#2563eb", id]
   );
 };
 
 export const deleteShift = async (id) => {
-  const connection = await db.getConnection();
-  const scheduleSubquery = "SELECT schedule_id FROM schedules WHERE shift_id = ?";
-
-  const safeDelete = async (sql, params) => {
-    try {
-      await connection.query(sql, params);
-    } catch (error) {
-      if (error.code !== "ER_NO_SUCH_TABLE") {
-        throw error;
-      }
-    }
-  };
-
-  try {
-    await connection.beginTransaction();
-
-    await safeDelete(
-      `DELETE FROM shift_swap_requests
-       WHERE requester_schedule_id IN (${scheduleSubquery})
-          OR target_schedule_id IN (${scheduleSubquery})`,
-      [id, id]
-    );
-    await safeDelete(
-      `DELETE FROM attendance_late_requests
-       WHERE schedule_id IN (${scheduleSubquery})`,
-      [id]
-    );
-    await safeDelete(
-      `DELETE FROM payroll_resolutions
-       WHERE schedule_id IN (${scheduleSubquery})`,
-      [id]
-    );
-    await safeDelete(
-      `DELETE FROM attendance
-       WHERE schedule_id IN (${scheduleSubquery})`,
-      [id]
-    );
-    await safeDelete("DELETE FROM draft_schedule_items WHERE shift_id = ?", [id]);
-    await safeDelete("DELETE FROM shift_role_requirements WHERE shift_id = ?", [id]);
-    await safeDelete("DELETE FROM shift_requirements WHERE shift_id = ?", [id]);
-    await safeDelete("DELETE FROM employee_availability WHERE shift_id = ?", [id]);
-    await safeDelete("DELETE FROM schedules WHERE shift_id = ?", [id]);
-    const [result] = await connection.query("DELETE FROM shifts WHERE shift_id = ?", [id]);
-
-    if (result.affectedRows === 0) {
-      const error = new Error("Không tìm thấy ca làm cần xóa");
-      error.statusCode = 404;
-      throw error;
-    }
-
-    await connection.commit();
-  } catch (error) {
-    await connection.rollback();
+  const result = await db.query("DELETE FROM shifts WHERE shift_id = $1", [id]);
+  if (!result.rowCount) {
+    const error = new Error("Shift not found");
+    error.statusCode = 404;
     throw error;
-  } finally {
-    connection.release();
   }
 };

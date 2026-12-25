@@ -1,9 +1,9 @@
 import axios from "axios";
 import { logoutExpiredSession } from "../utils/auth";
 
-const API_BASE_URL =
-  import.meta.env.VITE_API_URL ||
-  (import.meta.env.PROD ? "https://qshift.onrender.com" : "http://localhost:5000");
+const API_BASE_URL = import.meta.env.PROD
+  ? "/api"
+  : import.meta.env.VITE_API_URL || "http://localhost:5000";
 const NORMALIZED_API_BASE_URL = API_BASE_URL.replace(/\/$/, "");
 
 export const API_URL = NORMALIZED_API_BASE_URL.endsWith("/api")

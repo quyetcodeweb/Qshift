@@ -8,9 +8,14 @@ import {
   Card,
   Typography,
 } from "@material-tailwind/react";
-import { useState, useEffect } from "react";
+import { useState } from "react";
 
-export default function ScheduleSettingsModal({
+export default function ScheduleSettingsModal(props) {
+  if (!props.open) return null;
+  return <SettingsForm key={JSON.stringify(props.initialSettings)} {...props} />;
+}
+
+function SettingsForm({
   open,
   onClose,
   onSave,
@@ -21,13 +26,8 @@ export default function ScheduleSettingsModal({
     prefer_consecutive_shifts: false,
     balance_by_workday: false,
     allow_role_fallback: false,
+    ...initialSettings,
   });
-
-  useEffect(() => {
-    if (initialSettings) {
-      setSettings(initialSettings);
-    }
-  }, [initialSettings, open]);
 
   const handleToggle = (key) => {
     setSettings((prev) => ({

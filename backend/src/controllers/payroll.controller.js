@@ -20,91 +20,24 @@ function normalizeDateRange({ startDate, endDate }) {
 }
 
 async function getUser(userId) {
-  const [users] = await database.query(
-    "SELECT user_id, role FROM users WHERE user_id = ?",
+  const { rows: users } = await database.query(
+    "SELECT user_id, role FROM users WHERE user_id = $1",
     [userId]
   );
   return users[0] || null;
 }
 
 async function getEmployeeByUserId(userId) {
-  const [employees] = await database.query(
-    "SELECT employee_id FROM employees WHERE user_id = ?",
+  const { rows: employees } = await database.query(
+    "SELECT employee_id FROM employees WHERE user_id = $1",
     [userId]
   );
   return employees[0] || null;
 }
 
-async function ensurePayrollFeedbackTable() {
-  await database.query(`
-    CREATE TABLE IF NOT EXISTS payroll_feedback (
-      feedback_id INT AUTO_INCREMENT PRIMARY KEY,
-      employee_id INT NOT NULL,
-      subject VARCHAR(255) NOT NULL,
-      content TEXT NOT NULL,
-      status ENUM('PENDING','ANSWERED','REJECTED') DEFAULT 'PENDING',
-      admin_reply TEXT,
-      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-      responded_at TIMESTAMP NULL DEFAULT NULL,
-      FOREIGN KEY (employee_id) REFERENCES employees(employee_id) ON DELETE CASCADE
-    )
-  `);
-}
-
-async function ensurePayrollSettingsTable() {
-  await database.query(`
-    CREATE TABLE IF NOT EXISTS payroll_settings (
-      setting_key VARCHAR(80) PRIMARY KEY,
-      setting_value VARCHAR(255) NOT NULL,
-      updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-    )
-  `);
-
-  await database.query(
-    `INSERT INTO payroll_settings (setting_key, setting_value)
-     VALUES ('calculation_mode', 'attendance')
-     ON DUPLICATE KEY UPDATE setting_value = setting_value`
-  );
-}
-
-async function ensurePayrollResolutionsTable() {
-  await database.query(`
-    CREATE TABLE IF NOT EXISTS payroll_resolutions (
-      resolution_id INT AUTO_INCREMENT PRIMARY KEY,
-      schedule_id INT NOT NULL UNIQUE,
-      action ENUM('PAY','NO_PAY') NOT NULL,
-      override_check_in DATETIME NULL,
-      override_check_out DATETIME NULL,
-      note TEXT,
-      resolved_by INT NULL,
-      resolved_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-      FOREIGN KEY (schedule_id) REFERENCES schedules(schedule_id) ON DELETE CASCADE
-    )
-  `);
-}
-
-async function ensurePayrollAdjustmentsTable() {
-  await database.query(`
-    CREATE TABLE IF NOT EXISTS payroll_adjustments (
-      adjustment_id INT AUTO_INCREMENT PRIMARY KEY,
-      employee_id INT NOT NULL,
-      work_date DATE NOT NULL,
-      type ENUM('BONUS','PENALTY') NOT NULL,
-      amount DECIMAL(10,2) NOT NULL,
-      note TEXT,
-      created_by INT NULL,
-      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-      FOREIGN KEY (employee_id) REFERENCES employees(employee_id) ON DELETE CASCADE,
-      FOREIGN KEY (created_by) REFERENCES users(user_id) ON DELETE SET NULL,
-      INDEX idx_payroll_adjustments_employee_date (employee_id, work_date)
-    )
-  `);
-}
-
 async function getPayrollSettingsValue() {
-  await ensurePayrollSettingsTable();
 
-  const [rows] = await database.query(
+  const { rows } = await database.query(
     "SELECT setting_value FROM payroll_settings WHERE setting_key = 'calculation_mode'"
   );
   const calculationMode = rows[0]?.setting_value === "shift" ? "shift" : "attendance";
@@ -131,7 +64,7 @@ function formatTime(value) {
   return value ? String(value).slice(0, 5) : "-";
 }
 
-function toMysqlDateTime(value) {
+function toSqlDateTime(value) {
   if (!value) return null;
   return String(value).replace("T", " ").slice(0, 19);
 }
@@ -150,48 +83,46 @@ function buildDetailStatus(row, payableMinutes, lateMinutes, earlyLeaveMinutes, 
 }
 
 async function buildPayrollDetails({ employeeId, startDate, endDate, settings }) {
-  await ensurePayrollResolutionsTable();
-  await ensurePayrollAdjustmentsTable();
 
   const conditions = ["s.status = 'PUBLISHED'"];
   const params = [];
 
   if (employeeId) {
-    conditions.push("s.employee_id = ?");
+    conditions.push(`s.employee_id = $${params.length + 1}`);
     params.push(employeeId);
   }
 
   if (startDate && endDate) {
-    conditions.push("s.work_date BETWEEN ? AND ?");
+    conditions.push(`s.work_date BETWEEN $${params.length + 1} AND $${params.length + 2}`);
     params.push(startDate, endDate);
   } else if (startDate) {
-    conditions.push("s.work_date >= ?");
+    conditions.push(`s.work_date >= $${params.length + 1}`);
     params.push(startDate);
   } else if (endDate) {
-    conditions.push("s.work_date <= ?");
+    conditions.push(`s.work_date <= $${params.length + 1}`);
     params.push(endDate);
   }
 
-  const [rows] = await database.query(
+  const { rows } = await database.query(
     `SELECT
       s.schedule_id,
-      DATE_FORMAT(s.work_date, '%Y-%m-%d') AS work_date,
+      TO_CHAR(s.work_date, 'YYYY-MM-DD') AS work_date,
       e.employee_id,
       e.user_id,
       e.name AS employee_name,
       e.email,
       COALESCE(e.hourly_rate, 0) AS hourly_rate,
       sh.shift_name,
-      TIME_FORMAT(sh.start_time, '%H:%i:%s') AS start_time,
-      TIME_FORMAT(sh.end_time, '%H:%i:%s') AS end_time,
-      DATE_FORMAT(a.check_in, '%Y-%m-%d %H:%i:%s') AS check_in,
-      DATE_FORMAT(a.check_out, '%Y-%m-%d %H:%i:%s') AS check_out,
+      TO_CHAR(sh.start_time, 'HH24:MI:SS') AS start_time,
+      TO_CHAR(sh.end_time, 'HH24:MI:SS') AS end_time,
+      TO_CHAR(a.check_in, 'YYYY-MM-DD HH24:MI:SS') AS check_in,
+      TO_CHAR(a.check_out, 'YYYY-MM-DD HH24:MI:SS') AS check_out,
       a.status AS attendance_status,
       pr.action AS resolution_action,
-      DATE_FORMAT(pr.override_check_in, '%Y-%m-%d %H:%i:%s') AS override_check_in,
-      DATE_FORMAT(pr.override_check_out, '%Y-%m-%d %H:%i:%s') AS override_check_out,
+      TO_CHAR(pr.override_check_in, 'YYYY-MM-DD HH24:MI:SS') AS override_check_in,
+      TO_CHAR(pr.override_check_out, 'YYYY-MM-DD HH24:MI:SS') AS override_check_out,
       pr.note AS resolution_note,
-      DATE_FORMAT(pr.resolved_at, '%Y-%m-%d %H:%i:%s') AS resolved_at,
+      TO_CHAR(pr.resolved_at AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD HH24:MI:SS') AS resolved_at,
       COALESCE(adj.adjustment_amount, 0) AS adjustment_amount,
       COALESCE(adj.bonus_amount, 0) AS bonus_amount,
       COALESCE(adj.penalty_amount, 0) AS penalty_amount,
@@ -208,7 +139,7 @@ async function buildPayrollDetails({ employeeId, startDate, endDate, settings })
         SUM(CASE WHEN type = 'BONUS' THEN amount ELSE -amount END) AS adjustment_amount,
         SUM(CASE WHEN type = 'BONUS' THEN amount ELSE 0 END) AS bonus_amount,
         SUM(CASE WHEN type = 'PENALTY' THEN amount ELSE 0 END) AS penalty_amount,
-        GROUP_CONCAT(CONCAT(type, ':', ROUND(amount), ':', COALESCE(note, '')) SEPARATOR '||') AS adjustment_notes
+        STRING_AGG(CONCAT(type, ':', ROUND(amount), ':', COALESCE(note, '')), '||') AS adjustment_notes
        FROM payroll_adjustments
        GROUP BY employee_id, work_date
      ) adj ON adj.employee_id = s.employee_id AND adj.work_date = s.work_date
@@ -480,13 +411,12 @@ export async function updatePayrollSettings(req, res) {
       return res.status(403).json({ message: "Admin access required" });
     }
 
-    await ensurePayrollSettingsTable();
     const calculationMode = req.body.calculation_mode === "shift" ? "shift" : "attendance";
 
     await database.query(
       `INSERT INTO payroll_settings (setting_key, setting_value)
-       VALUES ('calculation_mode', ?)
-       ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)`,
+       VALUES ('calculation_mode', $1)
+       ON CONFLICT (setting_key) DO UPDATE SET setting_value = EXCLUDED.setting_value`,
       [calculationMode]
     );
 
@@ -504,12 +434,10 @@ export async function resolvePayrollSchedule(req, res) {
       return res.status(403).json({ message: "Admin access required" });
     }
 
-    await ensurePayrollResolutionsTable();
-
     const scheduleId = Number(req.params.scheduleId);
     const action = req.body.action === "NO_PAY" ? "NO_PAY" : "PAY";
-    const overrideCheckIn = toMysqlDateTime(req.body.override_check_in);
-    const overrideCheckOut = toMysqlDateTime(req.body.override_check_out);
+    const overrideCheckIn = toSqlDateTime(req.body.override_check_in);
+    const overrideCheckOut = toSqlDateTime(req.body.override_check_out);
     const note = String(req.body.note || "").trim();
     const settings = await getPayrollSettingsValue();
 
@@ -524,13 +452,13 @@ export async function resolvePayrollSchedule(req, res) {
     await database.query(
       `INSERT INTO payroll_resolutions
         (schedule_id, action, override_check_in, override_check_out, note, resolved_by)
-       VALUES (?, ?, ?, ?, ?, ?)
-       ON DUPLICATE KEY UPDATE
-        action = VALUES(action),
-        override_check_in = VALUES(override_check_in),
-        override_check_out = VALUES(override_check_out),
-        note = VALUES(note),
-        resolved_by = VALUES(resolved_by),
+       VALUES ($1, $2, $3, $4, $5, $6)
+       ON CONFLICT (schedule_id) DO UPDATE SET
+        action = EXCLUDED.action,
+        override_check_in = EXCLUDED.override_check_in,
+        override_check_out = EXCLUDED.override_check_out,
+        note = EXCLUDED.note,
+        resolved_by = EXCLUDED.resolved_by,
         resolved_at = CURRENT_TIMESTAMP`,
       [scheduleId, action, overrideCheckIn, overrideCheckOut, note || null, user.user_id]
     );
@@ -549,8 +477,6 @@ export async function createPayrollAdjustment(req, res) {
       return res.status(403).json({ message: "Admin access required" });
     }
 
-    await ensurePayrollAdjustmentsTable();
-
     const employeeId = Number(req.body.employee_id);
     const workDate = String(req.body.work_date || "").slice(0, 10);
     const type = req.body.type === "PENALTY" ? "PENALTY" : "BONUS";
@@ -561,14 +487,14 @@ export async function createPayrollAdjustment(req, res) {
       return res.status(400).json({ message: "employee_id, work_date va amount la bat buoc" });
     }
 
-    const [result] = await database.query(
+    const result = await database.query(
       `INSERT INTO payroll_adjustments (employee_id, work_date, type, amount, note, created_by)
-       VALUES (?, ?, ?, ?, ?, ?)`,
+       VALUES ($1, $2, $3, $4, $5, $6) RETURNING adjustment_id`,
       [employeeId, workDate, type, amount, note || null, user.user_id]
     );
 
-    const [employees] = await database.query(
-      "SELECT user_id FROM employees WHERE employee_id = ?",
+    const { rows: employees } = await database.query(
+      "SELECT user_id FROM employees WHERE employee_id = $1",
       [employeeId]
     );
     const employee = employees[0];
@@ -576,11 +502,11 @@ export async function createPayrollAdjustment(req, res) {
       const label = type === "BONUS" ? "thưởng" : "phạt";
       await database.query(
         `INSERT INTO notifications (user_id, message, type, ref_id)
-         VALUES (?, ?, 'PAYROLL_ADJUSTMENT', ?)`,
+         VALUES ($1, $2, 'PAYROLL_ADJUSTMENT', $3)`,
         [
           employee.user_id,
           `Bạn có khoản ${label} ${Math.round(amount).toLocaleString("vi-VN")}đ ngày ${workDate}${note ? `: ${note}` : ""}`,
-          result.insertId,
+          result.rows[0].adjustment_id,
         ]
       );
       await sendPayrollEmail(
@@ -589,7 +515,7 @@ export async function createPayrollAdjustment(req, res) {
       );
     }
 
-    res.json({ message: "Đã lưu thưởng/phạt", adjustment_id: result.insertId });
+    res.json({ message: "Đã lưu thưởng/phạt", adjustment_id: result.rows[0].adjustment_id });
   } catch (error) {
     console.error("[createPayrollAdjustment] Error:", error);
     res.status(500).json({ message: error.message });
@@ -603,40 +529,38 @@ export async function getPayrollAdjustments(req, res) {
       return res.status(401).json({ message: "Invalid user" });
     }
 
-    await ensurePayrollAdjustmentsTable();
-
     const conditions = [];
     const params = [];
 
     if (user.role !== "ADMIN") {
       const employee = await getEmployeeByUserId(user.user_id);
       if (!employee) return res.json([]);
-      conditions.push("pa.employee_id = ?");
+      conditions.push(`pa.employee_id = $${params.length + 1}`);
       params.push(employee.employee_id);
     } else if (req.query.employee_id && req.query.employee_id !== "all") {
-      conditions.push("pa.employee_id = ?");
+      conditions.push(`pa.employee_id = $${params.length + 1}`);
       params.push(Number(req.query.employee_id));
     }
 
     if (req.query.startDate) {
-      conditions.push("pa.work_date >= ?");
+      conditions.push(`pa.work_date >= $${params.length + 1}`);
       params.push(req.query.startDate);
     }
     if (req.query.endDate) {
-      conditions.push("pa.work_date <= ?");
+      conditions.push(`pa.work_date <= $${params.length + 1}`);
       params.push(req.query.endDate);
     }
 
     const whereClause = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
-    const [rows] = await database.query(
+    const { rows } = await database.query(
       `SELECT pa.adjustment_id,
               pa.employee_id,
               e.name AS employee_name,
-              DATE_FORMAT(pa.work_date, '%Y-%m-%d') AS work_date,
+              TO_CHAR(pa.work_date, 'YYYY-MM-DD') AS work_date,
               pa.type,
               pa.amount,
               pa.note,
-              DATE_FORMAT(pa.created_at, '%Y-%m-%d %H:%i:%s') AS created_at
+              TO_CHAR(pa.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD HH24:MI:SS') AS created_at
        FROM payroll_adjustments pa
        JOIN employees e ON pa.employee_id = e.employee_id
        ${whereClause}
@@ -658,14 +582,12 @@ export async function undoPayrollResolution(req, res) {
       return res.status(403).json({ message: "Admin access required" });
     }
 
-    await ensurePayrollResolutionsTable();
-
     const scheduleId = Number(req.params.scheduleId);
     if (!scheduleId) {
       return res.status(400).json({ message: "schedule_id khong hop le" });
     }
 
-    await database.query("DELETE FROM payroll_resolutions WHERE schedule_id = ?", [
+    await database.query("DELETE FROM payroll_resolutions WHERE schedule_id = $1", [
       scheduleId,
     ]);
 
@@ -696,19 +618,17 @@ export async function submitPayrollFeedback(req, res) {
       return res.status(400).json({ message: "Chu de va noi dung la bat buoc" });
     }
 
-    await ensurePayrollFeedbackTable();
-
-    const [result] = await database.query(
+    const result = await database.query(
       `INSERT INTO payroll_feedback (employee_id, subject, content)
-       VALUES (?, ?, ?)`,
+       VALUES ($1, $2, $3) RETURNING feedback_id`,
       [employee.employee_id, subject, content]
     );
 
-    const [admins] = await database.query(
+    const { rows: admins } = await database.query(
       "SELECT user_id FROM users WHERE role = 'ADMIN'"
     );
-    const [employeeRows] = await database.query(
-      "SELECT name FROM employees WHERE employee_id = ?",
+    const { rows: employeeRows } = await database.query(
+      "SELECT name FROM employees WHERE employee_id = $1",
       [employee.employee_id]
     );
     const employeeName = employeeRows[0]?.name || "Nhan vien";
@@ -716,17 +636,17 @@ export async function submitPayrollFeedback(req, res) {
     for (const admin of admins) {
       await database.query(
         `INSERT INTO notifications (user_id, message, type, ref_id)
-         VALUES (?, ?, 'PAYROLL_FEEDBACK', ?)`,
+         VALUES ($1, $2, 'PAYROLL_FEEDBACK', $3)`,
         [
           admin.user_id,
           `${employeeName} phan hoi ve luong: ${subject}`,
-          result.insertId,
+          result.rows[0].feedback_id,
         ]
       );
       await sendPayrollEmail(admin.user_id, `${employeeName} phan hoi ve luong: ${subject}`);
     }
 
-    res.json({ message: "Da gui phan hoi", feedback_id: result.insertId });
+    res.json({ message: "Da gui phan hoi", feedback_id: result.rows[0].feedback_id });
   } catch (error) {
     console.error("[submitPayrollFeedback] Error:", error);
     res.status(500).json({ message: error.message });
@@ -741,9 +661,7 @@ export async function listPayrollFeedback(req, res) {
       return res.status(403).json({ message: "Admin access required" });
     }
 
-    await ensurePayrollFeedbackTable();
-
-    const [rows] = await database.query(
+    const { rows } = await database.query(
       `SELECT
          pf.feedback_id,
          pf.employee_id,
@@ -753,8 +671,8 @@ export async function listPayrollFeedback(req, res) {
          pf.content,
          pf.status,
          pf.admin_reply,
-         DATE_FORMAT(pf.created_at, '%Y-%m-%d %H:%i:%s') AS created_at,
-         DATE_FORMAT(pf.responded_at, '%Y-%m-%d %H:%i:%s') AS responded_at
+         TO_CHAR(pf.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD HH24:MI:SS') AS created_at,
+         TO_CHAR(pf.responded_at AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD HH24:MI:SS') AS responded_at
        FROM payroll_feedback pf
        JOIN employees e ON pf.employee_id = e.employee_id
        LEFT JOIN users u ON e.user_id = u.user_id
@@ -776,8 +694,6 @@ export async function respondPayrollFeedback(req, res) {
       return res.status(403).json({ message: "Admin access required" });
     }
 
-    await ensurePayrollFeedbackTable();
-
     const feedbackId = Number(req.params.id);
     const action = req.body.action === "reject" ? "reject" : "reply";
     const reply = String(req.body.reply || "").trim();
@@ -786,11 +702,11 @@ export async function respondPayrollFeedback(req, res) {
       return res.status(400).json({ message: "Noi dung tra loi la bat buoc" });
     }
 
-    const [feedbackRows] = await database.query(
+    const { rows: feedbackRows } = await database.query(
       `SELECT pf.*, e.user_id, e.name
        FROM payroll_feedback pf
        JOIN employees e ON pf.employee_id = e.employee_id
-       WHERE pf.feedback_id = ?`,
+       WHERE pf.feedback_id = $1`,
       [feedbackId]
     );
 
@@ -804,14 +720,14 @@ export async function respondPayrollFeedback(req, res) {
 
     await database.query(
       `UPDATE payroll_feedback
-       SET status = ?, admin_reply = ?, responded_at = NOW()
-       WHERE feedback_id = ?`,
+       SET status = $1, admin_reply = $2, responded_at = NOW()
+       WHERE feedback_id = $3`,
       [status, adminReply, feedbackId]
     );
 
     await database.query(
       `INSERT INTO notifications (user_id, message, type, ref_id)
-       VALUES (?, ?, 'PAYROLL_FEEDBACK_RESPONSE', ?)`,
+       VALUES ($1, $2, 'PAYROLL_FEEDBACK_RESPONSE', $3)`,
       [
         feedback.user_id,
         action === "reject"
@@ -841,17 +757,16 @@ export async function deletePayrollFeedback(req, res) {
       return res.status(403).json({ message: "Admin access required" });
     }
 
-    await ensurePayrollFeedbackTable();
     const feedbackId = Number(req.params.id);
     if (!feedbackId) {
       return res.status(400).json({ message: "Ma phan hoi khong hop le" });
     }
 
-    const [result] = await database.query(
-      "DELETE FROM payroll_feedback WHERE feedback_id = ?",
+    const result = await database.query(
+      "DELETE FROM payroll_feedback WHERE feedback_id = $1",
       [feedbackId],
     );
-    if (!result.affectedRows) {
+    if (!result.rowCount) {
       return res.status(404).json({ message: "Khong tim thay phan hoi" });
     }
 

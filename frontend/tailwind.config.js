@@ -38,6 +38,7 @@ export default withMT({
     extend: {
       fontFamily: {
         sans: [
+          "Inter",
           "Segoe UI",
           "Arial",
           "Tahoma",

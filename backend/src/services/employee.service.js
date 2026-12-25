@@ -27,25 +27,25 @@ export const createEmployee = async (data) => {
   const rawPassword = `A${phone.slice(-5)}`;
   const hashedPassword = await bcrypt.hash(rawPassword, 10);
 
-  const conn = await db.getConnection();
+  const conn = await db.connect();
 
   try {
-    await conn.beginTransaction();
+    await conn.query("BEGIN");
 
     // 1. tạo user
-    const [userResult] = await conn.query(
+    const userResult = await conn.query(
       `INSERT INTO users (username, password, role)
-       VALUES (?, ?, 'EMPLOYEE')`,
+       VALUES ($1, $2, 'EMPLOYEE') RETURNING user_id`,
       [username, hashedPassword]
     );
 
-    const user_id = userResult.insertId;
+    const user_id = userResult.rows[0].user_id;
 
     // 2. tạo employee
-    const [employeeResult] = await conn.query(
+    const employeeResult = await conn.query(
       `INSERT INTO employees 
       (user_id, name, email, phone, avatar_url, address, birth_date, gender, emergency_contact, emergency_phone, hourly_rate, hire_date, status)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING employee_id`,
       [
         user_id,
         name,
@@ -57,22 +57,22 @@ export const createEmployee = async (data) => {
         gender || null,
         emergency_contact || null,
         emergency_phone || null,
-        hourly_rate,
-        hire_date,
+        hourly_rate || 0,
+        hire_date || null,
         status,
       ]
     );
 
-    await conn.commit();
+    await conn.query("COMMIT");
 
     return {
-      employee_id: employeeResult.insertId,
+      employee_id: employeeResult.rows[0].employee_id,
       user_id,
       username,
       rawPassword,
     };
   } catch (err) {
-    await conn.rollback();
+    await conn.query("ROLLBACK");
     throw err;
   } finally {
     conn.release();

@@ -1,6 +1,6 @@
 import db from "../config/db.js";
 
-function toMysqlDate(value) {
+function toSqlDate(value) {
   if (!value) return null;
   if (value instanceof Date) {
     return Number.isNaN(value.getTime()) ? null : value.toISOString().slice(0, 10);
@@ -31,7 +31,7 @@ export const createEmployee = async (data) => {
   await db.query(
     `INSERT INTO employees 
     (user_id, name, email, phone, avatar_url, address, birth_date, gender, emergency_contact, emergency_phone, hourly_rate, hire_date, status)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
     [
       user_id,
       name,
@@ -44,14 +44,14 @@ export const createEmployee = async (data) => {
       emergency_contact || null,
       emergency_phone || null,
       hourly_rate,
-      toMysqlDate(hire_date),
+      toSqlDate(hire_date),
       status,
     ]
   );
 };
 
 export const getEmployees = async () => {
-  const [rows] = await db.query(`
+  const { rows } = await db.query(`
     SELECT
       e.employee_id,
       e.user_id,
@@ -59,9 +59,9 @@ export const getEmployees = async () => {
       e.email,
       e.phone,
       e.avatar_url,
-      CAST(e.hourly_rate AS CHAR) AS hourly_rate,
-      DATE_FORMAT(e.birth_date, '%Y-%m-%d') AS birth_date,
-      DATE_FORMAT(e.hire_date, '%Y-%m-%d') AS hire_date,
+      CAST(e.hourly_rate AS TEXT) AS hourly_rate,
+      TO_CHAR(e.birth_date, 'YYYY-MM-DD') AS birth_date,
+      TO_CHAR(e.hire_date, 'YYYY-MM-DD') AS hire_date,
       e.status,
       e.avatar_url IS NOT NULL AND e.avatar_url <> '' AS has_avatar,
       u.username
@@ -73,12 +73,12 @@ export const getEmployees = async () => {
 };
 
 export const getEmployeeByUserId = async (userId) => {
-  const [rows] = await db.query(
+  const { rows } = await db.query(
     `
       SELECT e.*, u.username
       FROM employees e
       JOIN users u ON e.user_id = u.user_id
-      WHERE e.user_id = ?
+      WHERE e.user_id = $1
     `,
     [userId]
   );
@@ -86,7 +86,7 @@ export const getEmployeeByUserId = async (userId) => {
 };
 
 export const getEmployeeById = async (employeeId) => {
-  const [rows] = await db.query(
+  const { rows } = await db.query(
     `
       SELECT
         e.employee_id,
@@ -107,7 +107,7 @@ export const getEmployeeById = async (employeeId) => {
         u.username
       FROM employees e
       JOIN users u ON e.user_id = u.user_id
-      WHERE e.employee_id = ?
+      WHERE e.employee_id = $1
     `,
     [employeeId]
   );
@@ -132,20 +132,20 @@ export const updateEmployee = async (employeeId, data) => {
 
   await db.query(
     `UPDATE employees
-     SET name = ?, email = ?, phone = ?, avatar_url = ?, address = ?, birth_date = ?, gender = ?, emergency_contact = ?, emergency_phone = ?, hourly_rate = ?, hire_date = ?, status = ?
-     WHERE employee_id = ?`,
+     SET name = $1, email = $2, phone = $3, avatar_url = $4, address = $5, birth_date = $6, gender = $7, emergency_contact = $8, emergency_phone = $9, hourly_rate = $10, hire_date = $11, status = $12
+     WHERE employee_id = $13`,
     [
       name,
       email,
       phone,
       avatar_url || null,
       address || null,
-      toMysqlDate(birth_date),
+      toSqlDate(birth_date),
       gender || null,
       emergency_contact || null,
       emergency_phone || null,
       hourly_rate,
-      toMysqlDate(hire_date),
+      toSqlDate(hire_date),
       status,
       employeeId,
     ]

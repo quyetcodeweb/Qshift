@@ -2,7 +2,7 @@ import database from "../config/db.js";
 
 export async function getRoles(req, res) {
   try {
-    const [roles] = await database.query(
+    const { rows: roles } = await database.query(
       `SELECT role_id, role_name, description, color 
        FROM roles 
        ORDER BY role_name ASC`
@@ -22,14 +22,14 @@ export async function createRole(req, res) {
       return res.status(400).json({ message: "role_name is required" });
     }
 
-    const [result] = await database.query(
+    const result = await database.query(
       `INSERT INTO roles (role_name, description, color) 
-       VALUES (?, ?, ?)`,
+       VALUES ($1, $2, $3) RETURNING role_id`,
       [role_name, description || null, color || "#3B82F6"]
     );
 
     res.json({
-      role_id: result.insertId,
+      role_id: result.rows[0].role_id,
       role_name,
       description,
       color,
@@ -44,11 +44,11 @@ export async function getEmployeeRoles(req, res) {
   try {
     const { employee_id } = req.params;
 
-    const [roles] = await database.query(
+    const { rows: roles } = await database.query(
       `SELECT r.role_id, r.role_name, r.description, r.color
        FROM roles r
        INNER JOIN employee_role_assignments era ON r.role_id = era.role_id
-       WHERE era.employee_id = ?
+       WHERE era.employee_id = $1
        ORDER BY r.role_name ASC`,
       [employee_id]
     );
@@ -62,7 +62,7 @@ export async function getEmployeeRoles(req, res) {
 
 export async function getEmployeeRoleAssignments(req, res) {
   try {
-    const [roles] = await database.query(
+    const { rows: roles } = await database.query(
       `SELECT
          era.employee_id,
          r.role_id,
@@ -92,8 +92,8 @@ export async function assignRoleToEmployee(req, res) {
 
     await database.query(
       `INSERT INTO employee_role_assignments (employee_id, role_id)
-       VALUES (?, ?)
-       ON DUPLICATE KEY UPDATE assigned_date = NOW()`,
+       VALUES ($1, $2)
+       ON CONFLICT (employee_id, role_id) DO UPDATE SET assigned_date = NOW()`,
       [employee_id, role_id]
     );
 
@@ -110,7 +110,7 @@ export async function removeRoleFromEmployee(req, res) {
 
     await database.query(
       `DELETE FROM employee_role_assignments
-       WHERE employee_id = ? AND role_id = ?`,
+       WHERE employee_id = $1 AND role_id = $2`,
       [employee_id, role_id]
     );
 
@@ -125,12 +125,12 @@ export async function getShiftRoleRequirements(req, res) {
   try {
     const { shift_id } = req.params;
 
-    const [requirements] = await database.query(
+    const { rows: requirements } = await database.query(
       `SELECT srr.id, srr.shift_id, srr.day_of_week, srr.role_id, srr.required_count,
               r.role_name, r.color
        FROM shift_role_requirements srr
        LEFT JOIN roles r ON srr.role_id = r.role_id
-       WHERE srr.shift_id = ?
+       WHERE srr.shift_id = $1
        ORDER BY r.role_name ASC`,
       [shift_id]
     );
@@ -151,14 +151,14 @@ export async function setShiftRoleRequirements(req, res) {
       return res.status(400).json({ message: "requirements must be an array" });
     }
 
-    const connection = await database.getConnection();
+    const connection = await database.connect();
 
     try {
-      await connection.beginTransaction();
+      await connection.query("BEGIN");
 
       // Delete existing requirements for this shift
       await connection.query(
-        `DELETE FROM shift_role_requirements WHERE shift_id = ?`,
+        `DELETE FROM shift_role_requirements WHERE shift_id = $1`,
         [shift_id]
       );
 
@@ -167,15 +167,15 @@ export async function setShiftRoleRequirements(req, res) {
         const { role_id, day_of_week, required_count } = req;
         await connection.query(
           `INSERT INTO shift_role_requirements (shift_id, day_of_week, role_id, required_count)
-           VALUES (?, ?, ?, ?)`,
+           VALUES ($1, $2, $3, $4)`,
           [shift_id, day_of_week || 0, role_id, required_count || 1]
         );
       }
 
-      await connection.commit();
+      await connection.query("COMMIT");
       res.json({ message: "Shift role requirements updated" });
     } catch (error) {
-      await connection.rollback();
+      await connection.query("ROLLBACK");
       throw error;
     } finally {
       connection.release();

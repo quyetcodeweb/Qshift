@@ -15,49 +15,24 @@ async function getRequestRole(req) {
   return (await getUserRole(getAuthUserId(req))) || req.user?.role || null;
 }
 
-async function ensureShiftSwapTable() {
-  await database.query(`
-    CREATE TABLE IF NOT EXISTS shift_swap_requests (
-      swap_request_id INT AUTO_INCREMENT PRIMARY KEY,
-      requester_employee_id INT NOT NULL,
-      target_employee_id INT NOT NULL,
-      requester_schedule_id INT NOT NULL,
-      target_schedule_id INT NOT NULL,
-      status VARCHAR(40) NOT NULL DEFAULT 'PENDING_TARGET',
-      requester_note TEXT,
-      target_response_at TIMESTAMP NULL,
-      admin_cancel_reason TEXT,
-      admin_cancelled_at TIMESTAMP NULL,
-      admin_revert_reason TEXT,
-      admin_reverted_at TIMESTAMP NULL,
-      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-      updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-      FOREIGN KEY (requester_employee_id) REFERENCES employees(employee_id),
-      FOREIGN KEY (target_employee_id) REFERENCES employees(employee_id),
-      FOREIGN KEY (requester_schedule_id) REFERENCES schedules(schedule_id),
-      FOREIGN KEY (target_schedule_id) REFERENCES schedules(schedule_id)
-    )
-  `);
-}
-
 async function getUserRole(userId) {
-  const [rows] = await database.query(
-    "SELECT role FROM users WHERE user_id = ?",
+  const { rows } = await database.query(
+    "SELECT role FROM users WHERE user_id = $1",
     [userId],
   );
   return rows[0]?.role || null;
 }
 
-async function getEmployeeByUserId(userId) {
-  const [rows] = await database.query(
-    `SELECT employee_id, user_id, name FROM employees WHERE user_id = ?`,
+async function getEmployeeByUserId(userId, connection = database) {
+  const { rows } = await connection.query(
+    `SELECT employee_id, user_id, name FROM employees WHERE user_id = $1`,
     [userId],
   );
   return rows[0] || null;
 }
 
-async function getAdmins() {
-  const [rows] = await database.query(
+async function getAdmins(connection) {
+  const { rows } = await connection.query(
     "SELECT user_id FROM users WHERE role = 'ADMIN'",
   );
   return rows;
@@ -67,21 +42,21 @@ async function notifyUser(userId, type, message, refId, connection = database) {
   if (!userId) return;
   await connection.query(
     `INSERT INTO notifications (user_id, message, type, ref_id)
-     VALUES (?, ?, ?, ?)`,
+     VALUES ($1, $2, $3, $4)`,
     [userId, message, type, refId],
   );
   try {
     await sendUserEmail(userId, "shift_swap", {
       subject: "Thông báo đổi ca Qshift",
       text: message,
-    });
+    }, connection);
   } catch (error) {
     console.warn("[email] shift swap notification skipped:", error.message);
   }
 }
 
 async function notifyAdmins(type, message, refId, connection = database) {
-  const admins = await getAdmins();
+  const admins = await getAdmins(connection);
   for (const admin of admins) {
     await notifyUser(admin.user_id, type, message, refId, connection);
   }
@@ -92,7 +67,7 @@ function formatShift(row, prefix) {
 }
 
 async function getSwapRequestById(id, connection = database) {
-  const [rows] = await connection.query(
+  const { rows } = await connection.query(
     `
       SELECT
         sr.*,
@@ -101,15 +76,15 @@ async function getSwapRequestById(id, connection = database) {
         tgt.user_id AS target_user_id,
         tgt.name AS target_employee_name,
         rs.shift_id AS requester_shift_id,
-        DATE_FORMAT(rs.work_date, '%Y-%m-%d') AS requester_work_date,
+        TO_CHAR(rs.work_date, 'YYYY-MM-DD') AS requester_work_date,
         rsh.shift_name AS requester_shift_name,
-        TIME_FORMAT(rsh.start_time, '%H:%i:%s') AS requester_start_time,
-        TIME_FORMAT(rsh.end_time, '%H:%i:%s') AS requester_end_time,
+        TO_CHAR(rsh.start_time, 'HH24:MI:SS') AS requester_start_time,
+        TO_CHAR(rsh.end_time, 'HH24:MI:SS') AS requester_end_time,
         ts.shift_id AS target_shift_id,
-        DATE_FORMAT(ts.work_date, '%Y-%m-%d') AS target_work_date,
+        TO_CHAR(ts.work_date, 'YYYY-MM-DD') AS target_work_date,
         tsh.shift_name AS target_shift_name,
-        TIME_FORMAT(tsh.start_time, '%H:%i:%s') AS target_start_time,
-        TIME_FORMAT(tsh.end_time, '%H:%i:%s') AS target_end_time
+        TO_CHAR(tsh.start_time, 'HH24:MI:SS') AS target_start_time,
+        TO_CHAR(tsh.end_time, 'HH24:MI:SS') AS target_end_time
       FROM shift_swap_requests sr
       LEFT JOIN employees req ON sr.requester_employee_id = req.employee_id
       LEFT JOIN employees tgt ON sr.target_employee_id = tgt.employee_id
@@ -117,7 +92,8 @@ async function getSwapRequestById(id, connection = database) {
       LEFT JOIN shifts rsh ON rs.shift_id = rsh.shift_id
       LEFT JOIN schedules ts ON sr.target_schedule_id = ts.schedule_id
       LEFT JOIN shifts tsh ON ts.shift_id = tsh.shift_id
-      WHERE sr.swap_request_id = ?
+      WHERE sr.swap_request_id = $1
+      ${connection === database ? "" : "FOR UPDATE OF sr"}
     `,
     [id],
   );
@@ -125,7 +101,6 @@ async function getSwapRequestById(id, connection = database) {
 }
 
 async function listSwapRequests({ userId, role }) {
-  await ensureShiftSwapTable();
 
   const params = [];
   let where = "";
@@ -133,24 +108,24 @@ async function listSwapRequests({ userId, role }) {
   if (role !== "ADMIN") {
     const employee = await getEmployeeByUserId(userId);
     if (!employee) return [];
-    where = "WHERE sr.requester_employee_id = ? OR sr.target_employee_id = ?";
+    where = "WHERE sr.requester_employee_id = $1 OR sr.target_employee_id = $2";
     params.push(employee.employee_id, employee.employee_id);
   }
 
-  const [rows] = await database.query(
+  const { rows } = await database.query(
     `
       SELECT
         sr.*,
         req.name AS requester_employee_name,
         tgt.name AS target_employee_name,
-        DATE_FORMAT(rs.work_date, '%Y-%m-%d') AS requester_work_date,
+        TO_CHAR(rs.work_date, 'YYYY-MM-DD') AS requester_work_date,
         rsh.shift_name AS requester_shift_name,
-        TIME_FORMAT(rsh.start_time, '%H:%i:%s') AS requester_start_time,
-        TIME_FORMAT(rsh.end_time, '%H:%i:%s') AS requester_end_time,
-        DATE_FORMAT(ts.work_date, '%Y-%m-%d') AS target_work_date,
+        TO_CHAR(rsh.start_time, 'HH24:MI:SS') AS requester_start_time,
+        TO_CHAR(rsh.end_time, 'HH24:MI:SS') AS requester_end_time,
+        TO_CHAR(ts.work_date, 'YYYY-MM-DD') AS target_work_date,
         tsh.shift_name AS target_shift_name,
-        TIME_FORMAT(tsh.start_time, '%H:%i:%s') AS target_start_time,
-        TIME_FORMAT(tsh.end_time, '%H:%i:%s') AS target_end_time
+        TO_CHAR(tsh.start_time, 'HH24:MI:SS') AS target_start_time,
+        TO_CHAR(tsh.end_time, 'HH24:MI:SS') AS target_end_time
       FROM shift_swap_requests sr
       LEFT JOIN employees req ON sr.requester_employee_id = req.employee_id
       LEFT JOIN employees tgt ON sr.target_employee_id = tgt.employee_id
@@ -168,15 +143,15 @@ async function listSwapRequests({ userId, role }) {
 }
 
 async function findSwapConflicts(request, connection = database) {
-  const [conflicts] = await connection.query(
+  const { rows: conflicts } = await connection.query(
     `
       SELECT schedule_id
       FROM schedules
-      WHERE schedule_id NOT IN (?, ?)
+      WHERE schedule_id NOT IN ($1, $2)
         AND (
-          (employee_id = ? AND shift_id = ? AND work_date = ?)
+          (employee_id = $3 AND shift_id = $4 AND work_date = $5)
           OR
-          (employee_id = ? AND shift_id = ? AND work_date = ?)
+          (employee_id = $6 AND shift_id = $7 AND work_date = $8)
         )
       LIMIT 1
     `,
@@ -204,12 +179,12 @@ export async function getShiftSwapOptions(req, res) {
       return res.status(404).json({ message: "Không tìm thấy hồ sơ nhân viên" });
     }
 
-    const [employees] = await database.query(
-      `SELECT employee_id, name FROM employees WHERE employee_id <> ? ORDER BY name ASC`,
+    const { rows: employees } = await database.query(
+      `SELECT employee_id, name FROM employees WHERE employee_id <> $1 ORDER BY name ASC`,
       [employee.employee_id],
     );
 
-    const [schedules] = await database.query(
+    const { rows: schedules } = await database.query(
       `
         SELECT
           s.schedule_id,
@@ -217,9 +192,9 @@ export async function getShiftSwapOptions(req, res) {
           e.name AS employee_name,
           s.shift_id,
           sh.shift_name,
-          DATE_FORMAT(s.work_date, '%Y-%m-%d') AS work_date,
-          TIME_FORMAT(sh.start_time, '%H:%i:%s') AS start_time,
-          TIME_FORMAT(sh.end_time, '%H:%i:%s') AS end_time
+          TO_CHAR(s.work_date, 'YYYY-MM-DD') AS work_date,
+          TO_CHAR(sh.start_time, 'HH24:MI:SS') AS start_time,
+          TO_CHAR(sh.end_time, 'HH24:MI:SS') AS end_time
         FROM schedules s
         JOIN employees e ON s.employee_id = e.employee_id
         JOIN shifts sh ON s.shift_id = sh.shift_id
@@ -242,15 +217,14 @@ export async function deleteShiftSwapRequest(req, res) {
       return res.status(403).json({ message: "Chỉ admin có thể xóa yêu cầu đổi ca" });
     }
 
-    await ensureShiftSwapTable();
     const id = Number(req.params.id);
     if (!id) return res.status(400).json({ message: "Mã yêu cầu không hợp lệ" });
 
-    const [result] = await database.query(
-      "DELETE FROM shift_swap_requests WHERE swap_request_id = ?",
+    const result = await database.query(
+      "DELETE FROM shift_swap_requests WHERE swap_request_id = $1",
       [id],
     );
-    if (!result.affectedRows) {
+    if (!result.rowCount) {
       return res.status(404).json({ message: "Không tìm thấy yêu cầu đổi ca" });
     }
 
@@ -263,7 +237,6 @@ export async function deleteShiftSwapRequest(req, res) {
 
 export async function createShiftSwapRequest(req, res) {
   try {
-    await ensureShiftSwapTable();
 
     const requester = await getEmployeeByUserId(getAuthUserId(req));
     const {
@@ -285,11 +258,11 @@ export async function createShiftSwapRequest(req, res) {
       return res.status(400).json({ message: "Không thể gửi yêu cầu đổi ca cho chính bạn" });
     }
 
-    const [schedules] = await database.query(
+    const { rows: schedules } = await database.query(
       `
-        SELECT schedule_id, employee_id, shift_id, DATE_FORMAT(work_date, '%Y-%m-%d') AS work_date, status
+        SELECT schedule_id, employee_id, shift_id, TO_CHAR(work_date, 'YYYY-MM-DD') AS work_date, status
         FROM schedules
-        WHERE schedule_id IN (?, ?)
+        WHERE schedule_id IN ($1, $2)
       `,
       [requester_schedule_id, target_schedule_id],
     );
@@ -324,14 +297,14 @@ export async function createShiftSwapRequest(req, res) {
       return res.status(400).json({ message: "Hai ca đổi phải khác nhau" });
     }
 
-    const [active] = await database.query(
+    const { rows: active } = await database.query(
       `
         SELECT swap_request_id
         FROM shift_swap_requests
-        WHERE status = ?
+        WHERE status = $1
           AND (
-            requester_schedule_id IN (?, ?)
-            OR target_schedule_id IN (?, ?)
+            requester_schedule_id IN ($2, $3)
+            OR target_schedule_id IN ($4, $5)
           )
         LIMIT 1
       `,
@@ -348,8 +321,8 @@ export async function createShiftSwapRequest(req, res) {
       return res.status(400).json({ message: "Một trong hai ca đang có yêu cầu đổi đang chờ xử lý" });
     }
 
-    const [targetRows] = await database.query(
-      `SELECT user_id, name FROM employees WHERE employee_id = ?`,
+    const { rows: targetRows } = await database.query(
+      `SELECT user_id, name FROM employees WHERE employee_id = $1`,
       [target_employee_id],
     );
 
@@ -357,12 +330,11 @@ export async function createShiftSwapRequest(req, res) {
       return res.status(404).json({ message: "Không tìm thấy nhân viên cần đổi" });
     }
 
-    const [result] = await database.query(
+    const result = await database.query(
       `
         INSERT INTO shift_swap_requests
           (requester_employee_id, target_employee_id, requester_schedule_id, target_schedule_id, requester_note)
-        VALUES (?, ?, ?, ?, ?)
-      `,
+        VALUES ($1, $2, $3, $4, $5) RETURNING swap_request_id`,
       [
         requester.employee_id,
         target_employee_id,
@@ -372,12 +344,12 @@ export async function createShiftSwapRequest(req, res) {
       ],
     );
 
-    const request = await getSwapRequestById(result.insertId);
+    const request = await getSwapRequestById(result.rows[0].swap_request_id);
     const conflicts = await findSwapConflicts(request);
 
     if (conflicts.length) {
       await database.query(
-        "DELETE FROM shift_swap_requests WHERE swap_request_id = ?",
+        "DELETE FROM shift_swap_requests WHERE swap_request_id = $1",
         [request.swap_request_id],
       );
       return res.status(400).json({ message: "Không thể đổi vì một trong hai nhân viên sẽ bị trùng ca" });
@@ -416,35 +388,34 @@ export async function getShiftSwapRequests(req, res) {
 }
 
 export async function respondToShiftSwapRequest(req, res) {
-  const connection = await database.getConnection();
+  const connection = await database.connect();
 
   try {
-    await ensureShiftSwapTable();
-    await connection.beginTransaction();
+    await connection.query("BEGIN");
 
     const { id } = req.params;
     const action = req.body.action === "reject" ? "reject" : "accept";
-    const target = await getEmployeeByUserId(getAuthUserId(req));
+    const target = await getEmployeeByUserId(getAuthUserId(req), connection);
     const request = await getSwapRequestById(id, connection);
 
     if (!target || !request) {
-      await connection.rollback();
+      await connection.query("ROLLBACK");
       return res.status(404).json({ message: "Không tìm thấy yêu cầu đổi ca" });
     }
 
     if (Number(request.target_employee_id) !== Number(target.employee_id)) {
-      await connection.rollback();
+      await connection.query("ROLLBACK");
       return res.status(403).json({ message: "Bạn không có quyền xử lý yêu cầu này" });
     }
 
     if (request.status !== ACTIVE_STATUS) {
-      await connection.rollback();
+      await connection.query("ROLLBACK");
       return res.status(400).json({ message: "Yêu cầu này không còn chờ xử lý" });
     }
 
     if (action === "reject") {
       await connection.query(
-        `UPDATE shift_swap_requests SET status = ?, target_response_at = NOW() WHERE swap_request_id = ?`,
+        `UPDATE shift_swap_requests SET status = $1, target_response_at = NOW() WHERE swap_request_id = $2`,
         [TARGET_REJECTED_STATUS, id],
       );
 
@@ -462,13 +433,13 @@ export async function respondToShiftSwapRequest(req, res) {
         connection,
       );
 
-      await connection.commit();
+      await connection.query("COMMIT");
       return res.json({ message: "Đã từ chối yêu cầu đổi ca" });
     }
 
     const conflicts = await findSwapConflicts(request, connection);
     if (conflicts.length) {
-      await connection.rollback();
+      await connection.query("ROLLBACK");
       return res.status(400).json({ message: "Không thể đổi vì một trong hai nhân viên sẽ bị trùng ca" });
     }
 
@@ -476,11 +447,11 @@ export async function respondToShiftSwapRequest(req, res) {
       `
         UPDATE schedules
         SET employee_id = CASE schedule_id
-          WHEN ? THEN ?
-          WHEN ? THEN ?
+          WHEN $1 THEN $2
+          WHEN $3 THEN $4
           ELSE employee_id
         END
-        WHERE schedule_id IN (?, ?)
+        WHERE schedule_id IN ($5, $6)
       `,
       [
         request.requester_schedule_id,
@@ -493,7 +464,7 @@ export async function respondToShiftSwapRequest(req, res) {
     );
 
     await connection.query(
-      `UPDATE shift_swap_requests SET status = ?, target_response_at = NOW() WHERE swap_request_id = ?`,
+      `UPDATE shift_swap_requests SET status = $1, target_response_at = NOW() WHERE swap_request_id = $2`,
       [APPROVED_STATUS, id],
     );
 
@@ -501,10 +472,10 @@ export async function respondToShiftSwapRequest(req, res) {
     await notifyUser(request.requester_user_id, "SHIFT_SWAP_APPROVED", approvedMessage, id, connection);
     await notifyAdmins("SHIFT_SWAP_APPROVED_ADMIN", approvedMessage, id, connection);
 
-    await connection.commit();
+    await connection.query("COMMIT");
     res.json({ message: "Đã chấp nhận và cập nhật ca làm" });
   } catch (error) {
-    await connection.rollback();
+    await connection.query("ROLLBACK");
     console.error("[respondToShiftSwapRequest] Error:", error);
     res.status(500).json({ message: error.message });
   } finally {
@@ -514,7 +485,6 @@ export async function respondToShiftSwapRequest(req, res) {
 
 export async function cancelShiftSwapByAdmin(req, res) {
   try {
-    await ensureShiftSwapTable();
 
     const role = await getRequestRole(req);
     if (role !== "ADMIN") {
@@ -536,8 +506,8 @@ export async function cancelShiftSwapByAdmin(req, res) {
     await database.query(
       `
         UPDATE shift_swap_requests
-        SET status = ?, admin_cancel_reason = ?, admin_cancelled_at = NOW()
-        WHERE swap_request_id = ?
+        SET status = $1, admin_cancel_reason = $2, admin_cancelled_at = NOW()
+        WHERE swap_request_id = $3
       `,
       [ADMIN_CANCELLED_STATUS, reason, id],
     );
@@ -554,15 +524,14 @@ export async function cancelShiftSwapByAdmin(req, res) {
 }
 
 export async function revertShiftSwapByAdmin(req, res) {
-  const connection = await database.getConnection();
+  const connection = await database.connect();
 
   try {
-    await ensureShiftSwapTable();
-    await connection.beginTransaction();
+    await connection.query("BEGIN");
 
-    const role = await getRequestRole(req);
+    const role = req.user.role;
     if (role !== "ADMIN") {
-      await connection.rollback();
+      await connection.query("ROLLBACK");
       return res.status(403).json({ message: "Chỉ admin có quyền hoàn tác đổi ca" });
     }
 
@@ -571,17 +540,17 @@ export async function revertShiftSwapByAdmin(req, res) {
     const request = await getSwapRequestById(id, connection);
 
     if (!request) {
-      await connection.rollback();
+      await connection.query("ROLLBACK");
       return res.status(404).json({ message: "Không tìm thấy yêu cầu đổi ca" });
     }
 
     if (request.status !== APPROVED_STATUS) {
-      await connection.rollback();
+      await connection.query("ROLLBACK");
       return res.status(400).json({ message: "Chỉ có thể hoàn tác yêu cầu đã được chấp nhận" });
     }
 
     if (!reason.trim()) {
-      await connection.rollback();
+      await connection.query("ROLLBACK");
       return res.status(400).json({ message: "Vui lòng nhập lý do hoàn tác" });
     }
 
@@ -589,11 +558,11 @@ export async function revertShiftSwapByAdmin(req, res) {
       `
         UPDATE schedules
         SET employee_id = CASE schedule_id
-          WHEN ? THEN ?
-          WHEN ? THEN ?
+          WHEN $1 THEN $2
+          WHEN $3 THEN $4
           ELSE employee_id
         END
-        WHERE schedule_id IN (?, ?)
+        WHERE schedule_id IN ($5, $6)
       `,
       [
         request.requester_schedule_id,
@@ -608,8 +577,8 @@ export async function revertShiftSwapByAdmin(req, res) {
     await connection.query(
       `
         UPDATE shift_swap_requests
-        SET status = ?, admin_revert_reason = ?, admin_reverted_at = NOW()
-        WHERE swap_request_id = ?
+        SET status = $1, admin_revert_reason = $2, admin_reverted_at = NOW()
+        WHERE swap_request_id = $3
       `,
       [ADMIN_REVERTED_STATUS, reason, id],
     );
@@ -618,10 +587,10 @@ export async function revertShiftSwapByAdmin(req, res) {
     await notifyUser(request.requester_user_id, "SHIFT_SWAP_ADMIN_REVERTED", message, id, connection);
     await notifyUser(request.target_user_id, "SHIFT_SWAP_ADMIN_REVERTED", message, id, connection);
 
-    await connection.commit();
+    await connection.query("COMMIT");
     res.json({ message: "Đã hoàn tác đổi ca" });
   } catch (error) {
-    await connection.rollback();
+    await connection.query("ROLLBACK");
     console.error("[revertShiftSwapByAdmin] Error:", error);
     res.status(500).json({ message: error.message });
   } finally {

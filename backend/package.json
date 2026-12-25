@@ -2,11 +2,13 @@
   "name": "backend",
   "version": "1.0.0",
   "type": "module",
-  "main": "src/app.js",
+  "main": "src/server.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
-    "start": "node src/app.js",
-    "dev": "nodemon src/app.js"
+    "start": "node src/server.js",
+    "dev": "nodemon src/server.js",
+    "db:init": "node init-postgres.js",
+    "db:check": "node check-postgres.js",
+    "test": "node test/postgres.test.js"
   },
   "keywords": [],
   "author": "",
@@ -19,8 +21,8 @@
     "exceljs": "^4.4.0",
     "express": "^5.2.1",
     "jsonwebtoken": "^9.0.3",
-    "mysql2": "^3.20.0",
-    "nodemailer": "^8.0.10"
+    "nodemailer": "^8.0.10",
+    "pg": "^8.23.1"
   },
   "devDependencies": {
     "nodemon": "^3.1.14"

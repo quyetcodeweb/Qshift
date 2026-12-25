@@ -101,7 +101,7 @@ function extractGeminiText(payload) {
 
 async function queryOrEmpty(sql, params = []) {
   try {
-    const [rows] = await database.query(sql, params);
+    const { rows } = await database.query(sql, params);
     return rows || [];
   } catch (error) {
     console.warn("[ai.service] Optional query failed:", error.message);
@@ -1150,14 +1150,14 @@ async function getRequesterContext(authUser = {}) {
     queryOrEmpty(
       `SELECT user_id, username, role
        FROM users
-       WHERE user_id = ?
+       WHERE user_id = $1
        LIMIT 1`,
       [userId],
     ),
     queryOrEmpty(
       `SELECT employee_id, name, email, phone, status
        FROM employees
-       WHERE user_id = ?
+       WHERE user_id = $1
        LIMIT 1`,
       [userId],
     ),
@@ -1535,8 +1535,8 @@ async function getOperationalContext({ now }) {
       `SELECT
          shift_id,
          shift_name,
-         TIME_FORMAT(start_time, '%H:%i') AS start_time,
-         TIME_FORMAT(end_time, '%H:%i') AS end_time,
+         TO_CHAR(start_time, 'HH24:MI') AS start_time,
+         TO_CHAR(end_time, 'HH24:MI') AS end_time,
          color
        FROM shifts
        ORDER BY start_time ASC, shift_name ASC
@@ -1549,15 +1549,15 @@ async function getOperationalContext({ now }) {
          e.name AS employee_name,
          s.shift_id,
          sh.shift_name,
-         TIME_FORMAT(sh.start_time, '%H:%i') AS start_time,
-         TIME_FORMAT(sh.end_time, '%H:%i') AS end_time,
-         DATE_FORMAT(s.work_date, '%Y-%m-%d') AS work_date,
+         TO_CHAR(sh.start_time, 'HH24:MI') AS start_time,
+         TO_CHAR(sh.end_time, 'HH24:MI') AS end_time,
+         TO_CHAR(s.work_date, 'YYYY-MM-DD') AS work_date,
          s.status
        FROM schedules s
        LEFT JOIN employees e ON s.employee_id = e.employee_id
        LEFT JOIN shifts sh ON s.shift_id = sh.shift_id
        WHERE s.status = 'PUBLISHED'
-         AND s.work_date BETWEEN ? AND ?
+         AND s.work_date BETWEEN $1 AND $2
        ORDER BY s.work_date ASC, sh.start_time ASC, e.name ASC
        LIMIT 100`,
       [now.date, addDays(now.date, 7)],
@@ -1568,11 +1568,11 @@ async function getOperationalContext({ now }) {
          sr.status,
          req.name AS requester_employee_name,
          tgt.name AS target_employee_name,
-         DATE_FORMAT(rs.work_date, '%Y-%m-%d') AS requester_work_date,
+         TO_CHAR(rs.work_date, 'YYYY-MM-DD') AS requester_work_date,
          rsh.shift_name AS requester_shift_name,
-         DATE_FORMAT(ts.work_date, '%Y-%m-%d') AS target_work_date,
+         TO_CHAR(ts.work_date, 'YYYY-MM-DD') AS target_work_date,
          tsh.shift_name AS target_shift_name,
-         DATE_FORMAT(sr.created_at, '%Y-%m-%d %H:%i:%s') AS created_at
+         TO_CHAR(sr.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD HH24:MI:SS') AS created_at
        FROM shift_swap_requests sr
        LEFT JOIN employees req ON sr.requester_employee_id = req.employee_id
        LEFT JOIN employees tgt ON sr.target_employee_id = tgt.employee_id
@@ -1592,7 +1592,7 @@ async function getOperationalContext({ now }) {
          ar.month,
          ar.year,
          COALESCE(ar.status, 'PENDING') AS status,
-         DATE_FORMAT(ar.created_at, '%Y-%m-%d %H:%i:%s') AS created_at
+         TO_CHAR(ar.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD HH24:MI:SS') AS created_at
        FROM availability_requests ar
        LEFT JOIN employees e ON ar.employee_id = e.employee_id OR ar.user_id = e.user_id
        WHERE COALESCE(ar.status, 'PENDING') IN ('PENDING', 'EDIT_PENDING')
@@ -1606,7 +1606,7 @@ async function getOperationalContext({ now }) {
          e.name AS employee_name,
          pf.subject,
          pf.status,
-         DATE_FORMAT(pf.created_at, '%Y-%m-%d %H:%i:%s') AS created_at
+         TO_CHAR(pf.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD HH24:MI:SS') AS created_at
        FROM payroll_feedback pf
        LEFT JOIN employees e ON pf.employee_id = e.employee_id
        WHERE pf.status = 'PENDING'
@@ -1620,10 +1620,10 @@ async function getOperationalContext({ now }) {
          e.name AS employee_name,
          lr.requested_minutes,
          lr.status,
-         DATE_FORMAT(s.work_date, '%Y-%m-%d') AS work_date,
+         TO_CHAR(s.work_date, 'YYYY-MM-DD') AS work_date,
          sh.shift_name,
-         TIME_FORMAT(sh.start_time, '%H:%i') AS start_time,
-         DATE_FORMAT(lr.created_at, '%Y-%m-%d %H:%i:%s') AS created_at
+         TO_CHAR(sh.start_time, 'HH24:MI') AS start_time,
+         TO_CHAR(lr.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD HH24:MI:SS') AS created_at
        FROM attendance_late_requests lr
        LEFT JOIN employees e ON lr.employee_id = e.employee_id
        LEFT JOIN schedules s ON lr.schedule_id = s.schedule_id
@@ -1640,7 +1640,7 @@ async function getOperationalContext({ now }) {
          e.phone,
          e.status AS employee_status,
          e.hourly_rate,
-         DATE_FORMAT(e.hire_date, '%Y-%m-%d') AS hire_date,
+         TO_CHAR(e.hire_date, 'YYYY-MM-DD') AS hire_date,
          u.user_id,
          u.username,
          u.role AS account_role,
@@ -1654,12 +1654,12 @@ async function getOperationalContext({ now }) {
       `SELECT
          a.attendance_id,
          e.name AS employee_name,
-         DATE_FORMAT(s.work_date, '%Y-%m-%d') AS work_date,
+         TO_CHAR(s.work_date, 'YYYY-MM-DD') AS work_date,
          sh.shift_name,
-         TIME_FORMAT(sh.start_time, '%H:%i') AS start_time,
-         TIME_FORMAT(sh.end_time, '%H:%i') AS end_time,
-         DATE_FORMAT(a.check_in, '%Y-%m-%d %H:%i:%s') AS check_in,
-         DATE_FORMAT(a.check_out, '%Y-%m-%d %H:%i:%s') AS check_out,
+         TO_CHAR(sh.start_time, 'HH24:MI') AS start_time,
+         TO_CHAR(sh.end_time, 'HH24:MI') AS end_time,
+         TO_CHAR(a.check_in, 'YYYY-MM-DD HH24:MI:SS') AS check_in,
+         TO_CHAR(a.check_out, 'YYYY-MM-DD HH24:MI:SS') AS check_out,
          a.status
        FROM attendance a
        LEFT JOIN employees e ON a.employee_id = e.employee_id
@@ -1676,7 +1676,7 @@ async function getOperationalContext({ now }) {
          p.year,
          p.total_hours,
          p.total_salary,
-         DATE_FORMAT(p.created_at, '%Y-%m-%d %H:%i:%s') AS created_at
+         TO_CHAR(p.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD HH24:MI:SS') AS created_at
        FROM payroll p
        LEFT JOIN employees e ON p.employee_id = e.employee_id
        ORDER BY p.year DESC, p.month DESC, e.name ASC
@@ -1690,7 +1690,7 @@ async function getOperationalContext({ now }) {
          ar.year,
          COALESCE(ar.status, 'PENDING') AS status,
          ar.data,
-         DATE_FORMAT(ar.created_at, '%Y-%m-%d %H:%i:%s') AS created_at
+         TO_CHAR(ar.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD HH24:MI:SS') AS created_at
        FROM availability_requests ar
        LEFT JOIN employees e ON ar.employee_id = e.employee_id OR ar.user_id = e.user_id
        ORDER BY ar.created_at DESC, ar.id DESC
@@ -1702,13 +1702,13 @@ async function getOperationalContext({ now }) {
          sr.status,
          req.name AS requester_employee_name,
          tgt.name AS target_employee_name,
-         DATE_FORMAT(rs.work_date, '%Y-%m-%d') AS requester_work_date,
+         TO_CHAR(rs.work_date, 'YYYY-MM-DD') AS requester_work_date,
          rsh.shift_name AS requester_shift_name,
-         DATE_FORMAT(ts.work_date, '%Y-%m-%d') AS target_work_date,
+         TO_CHAR(ts.work_date, 'YYYY-MM-DD') AS target_work_date,
          tsh.shift_name AS target_shift_name,
          sr.requester_note,
          sr.admin_cancel_reason,
-         DATE_FORMAT(sr.created_at, '%Y-%m-%d %H:%i:%s') AS created_at
+         TO_CHAR(sr.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD HH24:MI:SS') AS created_at
        FROM shift_swap_requests sr
        LEFT JOIN employees req ON sr.requester_employee_id = req.employee_id
        LEFT JOIN employees tgt ON sr.target_employee_id = tgt.employee_id
@@ -1724,11 +1724,11 @@ async function getOperationalContext({ now }) {
          r.request_id,
          e.name AS employee_name,
          r.request_type,
-         DATE_FORMAT(r.start_date, '%Y-%m-%d') AS start_date,
-         DATE_FORMAT(r.end_date, '%Y-%m-%d') AS end_date,
+         TO_CHAR(r.start_date, 'YYYY-MM-DD') AS start_date,
+         TO_CHAR(r.end_date, 'YYYY-MM-DD') AS end_date,
          r.reason,
          r.status,
-         DATE_FORMAT(r.created_at, '%Y-%m-%d %H:%i:%s') AS created_at
+         TO_CHAR(r.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD HH24:MI:SS') AS created_at
        FROM requests r
        LEFT JOIN employees e ON r.employee_id = e.employee_id
        ORDER BY r.created_at DESC, r.request_id DESC
@@ -1818,7 +1818,7 @@ async function getEmployeeChatContext(authUser = {}) {
   const employeeRows = await queryOrEmpty(
     `SELECT employee_id, name
      FROM employees
-     WHERE user_id = ?
+     WHERE user_id = $1
      LIMIT 1`,
     [userId],
   );
@@ -1836,12 +1836,12 @@ async function getEmployeeChatContext(authUser = {}) {
            s.schedule_id,
            s.shift_id,
            sh.shift_name,
-           TIME_FORMAT(sh.start_time, '%H:%i') AS start_time,
-           TIME_FORMAT(sh.end_time, '%H:%i') AS end_time,
-           DATE_FORMAT(s.work_date, '%Y-%m-%d') AS work_date
+           TO_CHAR(sh.start_time, 'HH24:MI') AS start_time,
+           TO_CHAR(sh.end_time, 'HH24:MI') AS end_time,
+           TO_CHAR(s.work_date, 'YYYY-MM-DD') AS work_date
          FROM schedules s
          LEFT JOIN shifts sh ON s.shift_id = sh.shift_id
-         WHERE s.employee_id = ? AND s.status = 'PUBLISHED' AND s.work_date = ?
+         WHERE s.employee_id = $1 AND s.status = 'PUBLISHED' AND s.work_date = $2
          ORDER BY sh.start_time ASC, s.schedule_id ASC`,
         [employee.employee_id, now.date],
       ),
@@ -1850,12 +1850,12 @@ async function getEmployeeChatContext(authUser = {}) {
            s.schedule_id,
            s.shift_id,
            sh.shift_name,
-           TIME_FORMAT(sh.start_time, '%H:%i') AS start_time,
-           TIME_FORMAT(sh.end_time, '%H:%i') AS end_time,
-           DATE_FORMAT(s.work_date, '%Y-%m-%d') AS work_date
+           TO_CHAR(sh.start_time, 'HH24:MI') AS start_time,
+           TO_CHAR(sh.end_time, 'HH24:MI') AS end_time,
+           TO_CHAR(s.work_date, 'YYYY-MM-DD') AS work_date
          FROM schedules s
          LEFT JOIN shifts sh ON s.shift_id = sh.shift_id
-         WHERE s.employee_id = ? AND s.status = 'PUBLISHED' AND s.work_date BETWEEN ? AND ?
+         WHERE s.employee_id = $1 AND s.status = 'PUBLISHED' AND s.work_date BETWEEN $2 AND $3
          ORDER BY s.work_date ASC, sh.start_time ASC
          LIMIT 50`,
         [employee.employee_id, now.date, upcomingEnd],
@@ -1864,40 +1864,40 @@ async function getEmployeeChatContext(authUser = {}) {
         `SELECT
            s.schedule_id,
            sh.shift_name,
-           TIME_FORMAT(sh.start_time, '%H:%i') AS start_time,
-           TIME_FORMAT(sh.end_time, '%H:%i') AS end_time,
-           DATE_FORMAT(a.check_in, '%Y-%m-%d %H:%i:%s') AS check_in,
-           DATE_FORMAT(a.check_out, '%Y-%m-%d %H:%i:%s') AS check_out,
+           TO_CHAR(sh.start_time, 'HH24:MI') AS start_time,
+           TO_CHAR(sh.end_time, 'HH24:MI') AS end_time,
+           TO_CHAR(a.check_in, 'YYYY-MM-DD HH24:MI:SS') AS check_in,
+           TO_CHAR(a.check_out, 'YYYY-MM-DD HH24:MI:SS') AS check_out,
            CASE
-             WHEN a.check_in IS NULL AND TIMESTAMP(s.work_date, sh.start_time) > (UTC_TIMESTAMP() + INTERVAL 7 HOUR) THEN 'UPCOMING'
+             WHEN a.check_in IS NULL AND (s.work_date + sh.start_time) > (NOW() AT TIME ZONE 'Asia/Ho_Chi_Minh') THEN 'UPCOMING'
              WHEN a.check_in IS NULL THEN 'NOT_CHECKED_IN'
-             WHEN a.status = 'LATE' OR TIMESTAMPDIFF(MINUTE, TIMESTAMP(s.work_date, sh.start_time), a.check_in) > 0 THEN 'LATE'
+             WHEN a.status = 'LATE' OR TRUNC(EXTRACT(EPOCH FROM (a.check_in - (s.work_date + sh.start_time))) / 60)::int > 0 THEN 'LATE'
              ELSE 'ON_TIME'
            END AS progress_status,
            CASE
              WHEN a.check_in IS NULL THEN NULL
-             ELSE GREATEST(0, TIMESTAMPDIFF(MINUTE, TIMESTAMP(s.work_date, sh.start_time), a.check_in))
+             ELSE GREATEST(0, TRUNC(EXTRACT(EPOCH FROM (a.check_in - (s.work_date + sh.start_time))) / 60)::int)
            END AS late_minutes
          FROM schedules s
          LEFT JOIN shifts sh ON s.shift_id = sh.shift_id
          LEFT JOIN attendance a ON a.schedule_id = s.schedule_id
-         WHERE s.employee_id = ? AND s.status = 'PUBLISHED' AND s.work_date = ?
+         WHERE s.employee_id = $1 AND s.status = 'PUBLISHED' AND s.work_date = $2
          ORDER BY sh.start_time ASC, s.schedule_id ASC`,
         [employee.employee_id, now.date],
       ),
       queryOrEmpty(
         `SELECT id, month, year, COALESCE(status, 'PENDING') AS status
          FROM availability_requests
-         WHERE (employee_id = ? OR user_id = ?)
+         WHERE (employee_id = $1 OR user_id = $2)
            AND COALESCE(status, 'PENDING') IN ('PENDING', 'EDIT_PENDING')
          ORDER BY created_at DESC, id DESC
          LIMIT 10`,
         [employee.employee_id, userId],
       ),
       queryOrEmpty(
-        `SELECT swap_request_id, status, DATE_FORMAT(created_at, '%Y-%m-%d %H:%i') AS created_at
+        `SELECT swap_request_id, status, TO_CHAR(created_at AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD HH24:MI') AS created_at
          FROM shift_swap_requests
-         WHERE requester_employee_id = ? OR target_employee_id = ?
+         WHERE requester_employee_id = $1 OR target_employee_id = $2
          ORDER BY created_at DESC, swap_request_id DESC
          LIMIT 10`,
         [employee.employee_id, employee.employee_id],
@@ -1905,7 +1905,7 @@ async function getEmployeeChatContext(authUser = {}) {
       queryOrEmpty(
         `SELECT late_request_id, status, requested_minutes
          FROM attendance_late_requests
-         WHERE employee_id = ? AND status = 'PENDING'
+         WHERE employee_id = $1 AND status = 'PENDING'
          ORDER BY created_at DESC, late_request_id DESC
          LIMIT 10`,
         [employee.employee_id],
@@ -2078,11 +2078,11 @@ export async function getScheduleContext({ month, year }) {
   const params = [];
 
   if (hasMonth) {
-    conditions.push("MONTH(s.work_date) = ?");
+    conditions.push(`EXTRACT(MONTH FROM s.work_date) = $${params.length + 1}`);
     params.push(Number(month));
   }
   if (hasYear) {
-    conditions.push("YEAR(s.work_date) = ?");
+    conditions.push(`EXTRACT(YEAR FROM s.work_date) = $${params.length + 1}`);
     params.push(Number(year));
   }
 
@@ -2097,9 +2097,9 @@ export async function getScheduleContext({ month, year }) {
        e.name as employee_name,
        s.shift_id,
        sh.shift_name,
-       TIME_FORMAT(sh.start_time, '%H:%i') as start_time,
-       TIME_FORMAT(sh.end_time, '%H:%i') as end_time,
-       DATE_FORMAT(s.work_date, '%Y-%m-%d') as work_date,
+       TO_CHAR(sh.start_time, 'HH24:MI') as start_time,
+       TO_CHAR(sh.end_time, 'HH24:MI') as end_time,
+       TO_CHAR(s.work_date, 'YYYY-MM-DD') as work_date,
        s.status
      FROM schedules s
      LEFT JOIN employees e ON s.employee_id = e.employee_id
@@ -2129,8 +2129,8 @@ export async function getScheduleContext({ month, year }) {
       `SELECT
          s.shift_id,
          sh.shift_name,
-         TIME_FORMAT(sh.start_time, '%H:%i') AS start_time,
-         TIME_FORMAT(sh.end_time, '%H:%i') AS end_time,
+         TO_CHAR(sh.start_time, 'HH24:MI') AS start_time,
+         TO_CHAR(sh.end_time, 'HH24:MI') AS end_time,
          COUNT(*) AS employee_count,
          COUNT(DISTINCT s.work_date) AS work_day_count
        FROM schedules s
@@ -2159,15 +2159,15 @@ export async function getScheduleContext({ month, year }) {
        e.name as employee_name,
        s.shift_id,
        sh.shift_name,
-       TIME_FORMAT(sh.start_time, '%H:%i') as start_time,
-       TIME_FORMAT(sh.end_time, '%H:%i') as end_time,
-       DATE_FORMAT(s.work_date, '%Y-%m-%d') as work_date,
+       TO_CHAR(sh.start_time, 'HH24:MI') as start_time,
+       TO_CHAR(sh.end_time, 'HH24:MI') as end_time,
+       TO_CHAR(s.work_date, 'YYYY-MM-DD') as work_date,
        s.status
      FROM schedules s
      LEFT JOIN employees e ON s.employee_id = e.employee_id
      LEFT JOIN shifts sh ON s.shift_id = sh.shift_id
      WHERE s.status = 'PUBLISHED'
-       AND s.work_date IN (?, ?)
+       AND s.work_date IN ($1, $2)
      ORDER BY sh.start_time ASC, e.name ASC`,
     [addDays(now.date, -1), now.date],
   );
@@ -2181,15 +2181,15 @@ export async function getScheduleContext({ month, year }) {
        e.name as employee_name,
        s.shift_id,
        sh.shift_name,
-       TIME_FORMAT(sh.start_time, '%H:%i') as start_time,
-       TIME_FORMAT(sh.end_time, '%H:%i') as end_time,
-       DATE_FORMAT(s.work_date, '%Y-%m-%d') as work_date,
+       TO_CHAR(sh.start_time, 'HH24:MI') as start_time,
+       TO_CHAR(sh.end_time, 'HH24:MI') as end_time,
+       TO_CHAR(s.work_date, 'YYYY-MM-DD') as work_date,
        s.status
      FROM schedules s
      LEFT JOIN employees e ON s.employee_id = e.employee_id
      LEFT JOIN shifts sh ON s.shift_id = sh.shift_id
      WHERE s.status = 'PUBLISHED'
-       AND s.work_date = ?
+       AND s.work_date = $1
     ORDER BY sh.start_time ASC, e.name ASC`,
     [now.date],
   );
@@ -2200,28 +2200,28 @@ export async function getScheduleContext({ month, year }) {
        e.name as employee_name,
        s.shift_id,
        sh.shift_name,
-       TIME_FORMAT(sh.start_time, '%H:%i') as start_time,
-       TIME_FORMAT(sh.end_time, '%H:%i') as end_time,
-       DATE_FORMAT(s.work_date, '%Y-%m-%d') as work_date,
-       DATE_FORMAT(a.check_in, '%Y-%m-%d %H:%i:%s') as check_in,
-       DATE_FORMAT(a.check_out, '%Y-%m-%d %H:%i:%s') as check_out,
+       TO_CHAR(sh.start_time, 'HH24:MI') as start_time,
+       TO_CHAR(sh.end_time, 'HH24:MI') as end_time,
+       TO_CHAR(s.work_date, 'YYYY-MM-DD') as work_date,
+       TO_CHAR(a.check_in, 'YYYY-MM-DD HH24:MI:SS') as check_in,
+       TO_CHAR(a.check_out, 'YYYY-MM-DD HH24:MI:SS') as check_out,
        a.status as attendance_status,
        CASE
-         WHEN a.check_in IS NULL AND TIMESTAMP(s.work_date, sh.start_time) > (UTC_TIMESTAMP() + INTERVAL 7 HOUR) THEN 'UPCOMING'
+         WHEN a.check_in IS NULL AND (s.work_date + sh.start_time) > (NOW() AT TIME ZONE 'Asia/Ho_Chi_Minh') THEN 'UPCOMING'
          WHEN a.check_in IS NULL THEN 'NOT_CHECKED_IN'
-         WHEN a.status = 'LATE' OR TIMESTAMPDIFF(MINUTE, TIMESTAMP(s.work_date, sh.start_time), a.check_in) > 0 THEN 'LATE'
+         WHEN a.status = 'LATE' OR TRUNC(EXTRACT(EPOCH FROM (a.check_in - (s.work_date + sh.start_time))) / 60)::int > 0 THEN 'LATE'
          ELSE 'ON_TIME'
        END as progress_status,
        CASE
          WHEN a.check_in IS NULL THEN NULL
-         ELSE GREATEST(0, TIMESTAMPDIFF(MINUTE, TIMESTAMP(s.work_date, sh.start_time), a.check_in))
+         ELSE GREATEST(0, TRUNC(EXTRACT(EPOCH FROM (a.check_in - (s.work_date + sh.start_time))) / 60)::int)
        END as late_minutes
      FROM schedules s
      LEFT JOIN employees e ON s.employee_id = e.employee_id
      LEFT JOIN shifts sh ON s.shift_id = sh.shift_id
      LEFT JOIN attendance a ON a.schedule_id = s.schedule_id
      WHERE s.status = 'PUBLISHED'
-       AND s.work_date = ?
+       AND s.work_date = $1
      ORDER BY sh.start_time ASC, e.name ASC`,
     [now.date],
   );
@@ -2239,16 +2239,16 @@ export async function getScheduleContext({ month, year }) {
        lr.schedule_id,
        lr.requested_minutes,
        lr.status,
-       DATE_FORMAT(lr.late_until, '%Y-%m-%d %H:%i:%s') as late_until,
-       DATE_FORMAT(s.work_date, '%Y-%m-%d') as work_date,
+       TO_CHAR(lr.late_until AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD HH24:MI:SS') as late_until,
+       TO_CHAR(s.work_date, 'YYYY-MM-DD') as work_date,
        sh.shift_name,
-       TIME_FORMAT(sh.start_time, '%H:%i') as start_time
+       TO_CHAR(sh.start_time, 'HH24:MI') as start_time
      FROM attendance_late_requests lr
      LEFT JOIN employees e ON lr.employee_id = e.employee_id
      LEFT JOIN schedules s ON lr.schedule_id = s.schedule_id
      LEFT JOIN shifts sh ON s.shift_id = sh.shift_id
      WHERE lr.status = 'PENDING'
-       AND s.work_date = ?
+       AND s.work_date = $1
      ORDER BY sh.start_time ASC, e.name ASC`,
     [now.date],
   );
@@ -2259,11 +2259,11 @@ export async function getScheduleContext({ month, year }) {
            e.name as employee_name,
            ea.shift_id,
            sh.shift_name,
-           DATE_FORMAT(ea.work_date, '%Y-%m-%d') as work_date
+           TO_CHAR(ea.work_date, 'YYYY-MM-DD') as work_date
          FROM employee_availability ea
          LEFT JOIN employees e ON ea.employee_id = e.employee_id
          LEFT JOIN shifts sh ON ea.shift_id = sh.shift_id
-         WHERE MONTH(ea.work_date) = ? AND YEAR(ea.work_date) = ?
+         WHERE EXTRACT(MONTH FROM ea.work_date) = $1 AND EXTRACT(YEAR FROM ea.work_date) = $2
          LIMIT 120`,
         [Number(month), Number(year)],
       )

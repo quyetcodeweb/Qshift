@@ -160,12 +160,6 @@ export function normalizeExportRequest(input = {}) {
   };
 }
 
-function normalizeRows(queryResult) {
-  if (Array.isArray(queryResult) && Array.isArray(queryResult[0])) {
-    return queryResult[0];
-  }
-  return Array.isArray(queryResult) ? queryResult : [];
-}
 
 function toDisplayName(value) {
   const name = String(value || "").trim();
@@ -247,18 +241,18 @@ export async function getPublishedSchedulesForExport(
        e.name AS employee_name,
        s.shift_id,
        sh.shift_name,
-       TIME_FORMAT(sh.start_time, '%H:%i:%s') AS start_time,
-       TIME_FORMAT(sh.end_time, '%H:%i:%s') AS end_time,
-       DATE_FORMAT(s.work_date, '%Y-%m-%d') AS work_date
+       TO_CHAR(sh.start_time, 'HH24:MI:SS') AS start_time,
+       TO_CHAR(sh.end_time, 'HH24:MI:SS') AS end_time,
+       TO_CHAR(s.work_date, 'YYYY-MM-DD') AS work_date
      FROM schedules s
      LEFT JOIN employees e ON e.employee_id = s.employee_id
      LEFT JOIN shifts sh ON sh.shift_id = s.shift_id
      WHERE s.status = 'PUBLISHED'
-       AND s.work_date BETWEEN ? AND ?
+       AND s.work_date BETWEEN $1 AND $2
      ORDER BY s.work_date ASC, sh.start_time ASC, s.schedule_id ASC`,
     [startDate, endDate],
   );
-  return normalizeRows(result);
+  return result.rows;
 }
 
 export async function getShiftDefinitionsForExport(db = database) {
@@ -266,12 +260,12 @@ export async function getShiftDefinitionsForExport(db = database) {
     `SELECT
        shift_id,
        shift_name,
-       TIME_FORMAT(start_time, '%H:%i:%s') AS start_time,
-       TIME_FORMAT(end_time, '%H:%i:%s') AS end_time
+       TO_CHAR(start_time, 'HH24:MI:SS') AS start_time,
+       TO_CHAR(end_time, 'HH24:MI:SS') AS end_time
      FROM shifts
      ORDER BY start_time ASC, shift_id ASC`,
   );
-  return normalizeRows(result);
+  return result.rows;
 }
 
 export function createScheduleExportPreviewFromRows(

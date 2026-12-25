@@ -51,41 +51,6 @@ function getTransporter() {
   return transporter;
 }
 
-export async function ensureEmailTables() {
-  await database.query(`
-    CREATE TABLE IF NOT EXISTS employee_email_preferences (
-      employee_id INT PRIMARY KEY,
-      schedule TINYINT(1) NOT NULL DEFAULT 1,
-      attendance TINYINT(1) NOT NULL DEFAULT 1,
-      attendance_reminder TINYINT(1) NOT NULL DEFAULT 1,
-      bell TINYINT(1) NOT NULL DEFAULT 1,
-      shift_swap TINYINT(1) NOT NULL DEFAULT 1,
-      admin_reminder TINYINT(1) NOT NULL DEFAULT 1,
-      payroll TINYINT(1) NOT NULL DEFAULT 1,
-      availability TINYINT(1) NOT NULL DEFAULT 1,
-      security TINYINT(1) NOT NULL DEFAULT 1,
-      updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-      FOREIGN KEY (employee_id) REFERENCES employees(employee_id) ON DELETE CASCADE
-    )
-  `);
-
-  await database.query(`
-    CREATE TABLE IF NOT EXISTS email_otps (
-      otp_id INT AUTO_INCREMENT PRIMARY KEY,
-      user_id INT NOT NULL,
-      employee_id INT DEFAULT NULL,
-      purpose VARCHAR(40) NOT NULL,
-      target_email VARCHAR(255) NOT NULL,
-      otp_hash VARCHAR(128) NOT NULL,
-      expires_at DATETIME NOT NULL,
-      consumed_at DATETIME NULL,
-      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-      INDEX idx_email_otps_user_purpose (user_id, purpose),
-      INDEX idx_email_otps_expires (expires_at)
-    )
-  `);
-}
-
 export function normalizePrefs(value = {}) {
   return EMAIL_TYPES.reduce((prefs, key) => {
     prefs[key] = value[key] === undefined ? DEFAULT_PREFS[key] : Boolean(value[key]);
@@ -94,31 +59,29 @@ export function normalizePrefs(value = {}) {
 }
 
 export async function getEmailPreferences(employeeId) {
-  await ensureEmailTables();
-  const [rows] = await database.query(
-    "SELECT * FROM employee_email_preferences WHERE employee_id = ?",
+  const { rows } = await database.query(
+    "SELECT * FROM employee_email_preferences WHERE employee_id = $1",
     [employeeId],
   );
   return normalizePrefs(rows[0] || {});
 }
 
 export async function saveEmailPreferences(employeeId, prefs) {
-  await ensureEmailTables();
   const normalized = normalizePrefs(prefs);
   await database.query(
     `INSERT INTO employee_email_preferences
       (employee_id, schedule, attendance, attendance_reminder, bell, shift_swap, admin_reminder, payroll, availability, security)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-     ON DUPLICATE KEY UPDATE
-      schedule = VALUES(schedule),
-      attendance = VALUES(attendance),
-      attendance_reminder = VALUES(attendance_reminder),
-      bell = VALUES(bell),
-      shift_swap = VALUES(shift_swap),
-      admin_reminder = VALUES(admin_reminder),
-      payroll = VALUES(payroll),
-      availability = VALUES(availability),
-      security = VALUES(security)`,
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+     ON CONFLICT (employee_id) DO UPDATE SET
+      schedule = EXCLUDED.schedule,
+      attendance = EXCLUDED.attendance,
+      attendance_reminder = EXCLUDED.attendance_reminder,
+      bell = EXCLUDED.bell,
+      shift_swap = EXCLUDED.shift_swap,
+      admin_reminder = EXCLUDED.admin_reminder,
+      payroll = EXCLUDED.payroll,
+      availability = EXCLUDED.availability,
+      security = EXCLUDED.security`,
     [
       employeeId,
       normalized.schedule,
@@ -153,16 +116,15 @@ export async function sendEmail({ to, subject, text, html }) {
   return { sent: true };
 }
 
-export async function sendEmployeeEmail(employeeId, type, { subject, text, html }) {
+export async function sendEmployeeEmail(employeeId, type, { subject, text, html }, connection = database) {
   if (!EMAIL_TYPES.includes(type)) return { sent: false, reason: "unknown_type" };
-  await ensureEmailTables();
-  const [rows] = await database.query(
+  const { rows } = await connection.query(
     `SELECT COALESCE(NULLIF(e.email, ''), NULLIF(u.username, '')) AS email,
             p.${type} AS enabled
      FROM employees e
      LEFT JOIN users u ON u.user_id = e.user_id
      LEFT JOIN employee_email_preferences p ON p.employee_id = e.employee_id
-     WHERE e.employee_id = ?
+     WHERE e.employee_id = $1
      LIMIT 1`,
     [employeeId],
   );
@@ -173,14 +135,14 @@ export async function sendEmployeeEmail(employeeId, type, { subject, text, html 
   return sendEmail({ to: row.email, subject, text, html });
 }
 
-export async function sendUserEmail(userId, type, payload) {
-  const [rows] = await database.query(
-    "SELECT employee_id FROM employees WHERE user_id = ? LIMIT 1",
+export async function sendUserEmail(userId, type, payload, connection = database) {
+  const { rows } = await connection.query(
+    "SELECT employee_id FROM employees WHERE user_id = $1 LIMIT 1",
     [userId],
   );
   const employee = rows[0];
   if (!employee?.employee_id) return { sent: false, reason: "missing_employee" };
-  return sendEmployeeEmail(employee.employee_id, type, payload);
+  return sendEmployeeEmail(employee.employee_id, type, payload, connection);
 }
 
 function hashOtp(code) {
@@ -188,7 +150,6 @@ function hashOtp(code) {
 }
 
 export async function createAndSendOtp({ userId, employeeId, purpose, targetEmail }) {
-  await ensureEmailTables();
   if (!targetEmail) {
     const error = new Error("Tài khoản chưa có email để nhận mã OTP");
     error.statusCode = 400;
@@ -199,7 +160,7 @@ export async function createAndSendOtp({ userId, employeeId, purpose, targetEmai
   const expires = new Date(Date.now() + 10 * 60 * 1000);
   await database.query(
     `INSERT INTO email_otps (user_id, employee_id, purpose, target_email, otp_hash, expires_at)
-     VALUES (?, ?, ?, ?, ?, ?)`,
+     VALUES ($1, $2, $3, $4, $5, $6)`,
     [userId, employeeId || null, purpose, targetEmail, hashOtp(code), expires],
   );
 
@@ -223,12 +184,11 @@ export async function createAndSendOtp({ userId, employeeId, purpose, targetEmai
 }
 
 export async function verifyOtp({ userId, purpose, code }) {
-  await ensureEmailTables();
-  const [rows] = await database.query(
+  const { rows } = await database.query(
     `SELECT otp_id, otp_hash
      FROM email_otps
-     WHERE user_id = ?
-       AND purpose = ?
+     WHERE user_id = $1
+       AND purpose = $2
        AND consumed_at IS NULL
        AND expires_at > NOW()
      ORDER BY created_at DESC
@@ -241,6 +201,6 @@ export async function verifyOtp({ userId, purpose, code }) {
     error.statusCode = 400;
     throw error;
   }
-  await database.query("UPDATE email_otps SET consumed_at = NOW() WHERE otp_id = ?", [otp.otp_id]);
+  await database.query("UPDATE email_otps SET consumed_at = NOW() WHERE otp_id = $1", [otp.otp_id]);
   return true;
 }

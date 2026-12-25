@@ -2,17 +2,17 @@ import db from "../config/db.js";
 
 // ================= AVAILABILITY =================
 export const save = async ({ employee_id, availability, month, year }) => {
-  const conn = await db.getConnection();
+  const conn = await db.connect();
 
   try {
-    await conn.beginTransaction();
+    await conn.query("BEGIN");
 
     if (month && year) {
       await conn.query(
         `DELETE FROM employee_availability 
-         WHERE employee_id=?
-         AND MONTH(work_date)=?
-         AND YEAR(work_date)=?`,
+         WHERE employee_id=$1
+         AND EXTRACT(MONTH FROM work_date)=$2
+         AND EXTRACT(YEAR FROM work_date)=$3`,
         [employee_id, month, year]
       );
     } else {
@@ -21,7 +21,7 @@ export const save = async ({ employee_id, availability, month, year }) => {
       if (dates.length > 0) {
         await conn.query(
           `DELETE FROM employee_availability 
-           WHERE employee_id=? AND work_date IN (?)`,
+           WHERE employee_id=$1 AND work_date = ANY($2::date[])`,
           [employee_id, dates]
         );
       }
@@ -31,14 +31,14 @@ export const save = async ({ employee_id, availability, month, year }) => {
       await conn.query(
         `INSERT INTO employee_availability 
         (employee_id, shift_id, work_date)
-        VALUES (?, ?, ?)`,
+        VALUES ($1, $2, $3)`,
         [employee_id, item.shift_id, item.date]
       );
     }
 
-    await conn.commit();
+    await conn.query("COMMIT");
   } catch (err) {
-    await conn.rollback();
+    await conn.query("ROLLBACK");
     throw err;
   } finally {
     conn.release();
@@ -46,17 +46,17 @@ export const save = async ({ employee_id, availability, month, year }) => {
 };
 
 export const get = async (employee_id, month, year) => {
-  const [rows] = await db.query(
+  const { rows } = await db.query(
     `SELECT
        availability_id,
        employee_id,
        shift_id,
-       DATE_FORMAT(work_date, '%Y-%m-%d') as date,
-       DATE_FORMAT(work_date, '%Y-%m-%d') as work_date
+       TO_CHAR(work_date, 'YYYY-MM-DD') as date,
+       TO_CHAR(work_date, 'YYYY-MM-DD') as work_date
      FROM employee_availability
-     WHERE employee_id=? 
-     AND MONTH(work_date)=? 
-     AND YEAR(work_date)=?`,
+     WHERE employee_id=$1
+     AND EXTRACT(MONTH FROM work_date)=$2
+     AND EXTRACT(YEAR FROM work_date)=$3`,
     [employee_id, month, year]
   );
 
@@ -73,44 +73,21 @@ export const createRequest = async (user_id, month, year, data) => {
     throw new Error(`Missing required fields: user_id=${user_id}, month=${month}, year=${year}`);
   }
 
-  try {
-    // Get employee_id from user
-    const [userRows] = await db.query(
-      "SELECT employee_id FROM employees WHERE user_id=?",
-      [user_id]
-    );
-
-    const employee_id = userRows[0]?.employee_id;
-
-    // Try to insert with employee_id
-    const [result] = await db.query(
-      `INSERT INTO availability_requests (user_id, employee_id, month, year, data)
-       VALUES (?, ?, ?, ?, ?)`,
-      [user_id, employee_id, month, year, JSON.stringify(data)]
-    );
-
-    console.log("✅ createRequest success:", { requestId: result.insertId, user_id, month, year });
-    return result.insertId;
-  } catch (err) {
-    // Fallback: insert without employee_id if column doesn't exist
-    console.warn("⚠️ Insert with employee_id failed, trying fallback:", err.message);
-    const [result] = await db.query(
-      `INSERT INTO availability_requests (user_id, month, year, data)
-       VALUES (?, ?, ?, ?)`,
-      [user_id, month, year, JSON.stringify(data)]
-    );
-    console.log("✅ createRequest fallback success:", { requestId: result.insertId, user_id, month, year });
-    return result.insertId;
-  }
+  const result = await db.query(
+    `INSERT INTO availability_requests (user_id, employee_id, month, year, data)
+     VALUES ($1, (SELECT employee_id FROM employees WHERE user_id=$1), $2, $3, $4) RETURNING id`,
+    [user_id, month, year, JSON.stringify(data)]
+  );
+  return result.rows[0].id;
 };
 
 export const findPendingFillRequest = async (user_id, month, year) => {
-  const [rows] = await db.query(
+  const { rows } = await db.query(
     `SELECT *
      FROM availability_requests
-     WHERE user_id=?
-       AND month=?
-       AND year=?
+     WHERE user_id=$1
+       AND month=$2
+       AND year=$3
        AND (status='PENDING' OR status IS NULL)
      ORDER BY created_at DESC, id DESC
      LIMIT 1`,
@@ -121,10 +98,10 @@ export const findPendingFillRequest = async (user_id, month, year) => {
 };
 
 export const findActiveFillRequest = async (user_id) => {
-  const [rows] = await db.query(
+  const { rows } = await db.query(
     `SELECT id, month, year, status
      FROM availability_requests
-     WHERE user_id=?
+     WHERE user_id=$1
        AND COALESCE(status, 'PENDING') IN ('PENDING', 'EDIT_APPROVED')
      ORDER BY created_at DESC, id DESC
      LIMIT 1`,
@@ -135,12 +112,12 @@ export const findActiveFillRequest = async (user_id) => {
 };
 
 export const findLatestRequest = async (user_id, month, year) => {
-  const [rows] = await db.query(
+  const { rows } = await db.query(
     `SELECT *
      FROM availability_requests
-     WHERE user_id=?
-       AND month=?
-       AND year=?
+     WHERE user_id=$1
+       AND month=$2
+       AND year=$3
      ORDER BY created_at DESC, id DESC
      LIMIT 1`,
     [user_id, month, year]
@@ -169,10 +146,10 @@ export const getEmployeeRequestAccess = async (user_id, month, year) => {
 export const updateRequestDataAndStatus = async (id, data, status) => {
   await db.query(
     `UPDATE availability_requests
-     SET data=?,
-         status=?,
-         submitted_at=CASE WHEN ? IN ('SUBMITTED','APPROVED') THEN NOW() ELSE submitted_at END
-     WHERE id=?`,
+     SET data=$1,
+         status=$2,
+         submitted_at=CASE WHEN $3 IN ('SUBMITTED','APPROVED') THEN NOW() ELSE submitted_at END
+     WHERE id=$4`,
     [JSON.stringify(data), status, status, id]
   );
 };
@@ -181,7 +158,7 @@ export const markEditRequested = async (id) => {
   await db.query(
     `UPDATE availability_requests
      SET status='EDIT_PENDING', edit_requested_at=NOW()
-     WHERE id=?`,
+     WHERE id=$1`,
     [id]
   );
 };
@@ -190,7 +167,7 @@ export const markEditApproved = async (id) => {
   await db.query(
     `UPDATE availability_requests
      SET status='EDIT_APPROVED', edit_approved_at=NOW()
-     WHERE id=?`,
+     WHERE id=$1`,
     [id]
   );
 };
@@ -199,22 +176,22 @@ export const markEditRejected = async (id) => {
   await db.query(
     `UPDATE availability_requests
      SET status='SUBMITTED'
-     WHERE id=?`,
+     WHERE id=$1`,
     [id]
   );
 };
 
 export const isWithinEditWindow = async (id) => {
-  const [rows] = await db.query(
+  const { rows } = await db.query(
     `SELECT
        CASE
          WHEN submitted_at IS NOT NULL
-          AND submitted_at >= DATE_SUB(NOW(), INTERVAL 5 HOUR)
+          AND submitted_at >= (NOW() - INTERVAL '5 hours')
          THEN 1
          ELSE 0
        END as is_within_window
      FROM availability_requests
-     WHERE id=?
+     WHERE id=$1
      LIMIT 1`,
     [id]
   );
@@ -223,12 +200,12 @@ export const isWithinEditWindow = async (id) => {
 };
 
 export const hasRecentNotification = async (user_id, type, ref_id) => {
-  const [rows] = await db.query(
+  const { rows } = await db.query(
     `SELECT notification_id
      FROM notifications
-     WHERE user_id=?
-       AND type=?
-       AND ref_id=?
+     WHERE user_id=$1
+       AND type=$2
+       AND ref_id=$3
      LIMIT 1`,
     [user_id, type, ref_id]
   );
@@ -238,35 +215,34 @@ export const hasRecentNotification = async (user_id, type, ref_id) => {
 
 export const deleteNotificationsByType = async (ref_id, types) => {
   if (!Array.isArray(types) || types.length === 0) return;
-  const placeholders = types.map(() => "?").join(",");
   await db.query(
-    `DELETE FROM notifications WHERE ref_id=? AND type IN (${placeholders})`,
-    [ref_id, ...types]
+    `DELETE FROM notifications WHERE ref_id=$1 AND type = ANY($2::text[])`,
+    [ref_id, types]
   );
 };
 
 export const updateRequestStatus = async (id, status) => {
   await db.query(
-    "UPDATE availability_requests SET status=? WHERE id=?",
+    "UPDATE availability_requests SET status=$1 WHERE id=$2",
     [status, id]
   );
 };
 
 export const getRequestById = async (id) => {
   try {
-    const [rows] = await db.query(
+    const { rows } = await db.query(
       `SELECT ar.*, e.name as employee_name 
        FROM availability_requests ar
        LEFT JOIN employees e ON ar.employee_id = e.employee_id OR ar.user_id = e.user_id
-       WHERE ar.id=?`,
+       WHERE ar.id=$1`,
       [id]
     );
     return rows[0];
   } catch (err) {
     // Fallback if column doesn't exist yet
     console.warn("JOIN query failed, using fallback query:", err.message);
-    const [rows] = await db.query(
-      "SELECT * FROM availability_requests WHERE id=?",
+    const { rows } = await db.query(
+      "SELECT * FROM availability_requests WHERE id=$1",
       [id]
     );
     return rows[0];
@@ -275,7 +251,7 @@ export const getRequestById = async (id) => {
 
 // ================= USER =================
 export const getAdmins = async () => {
-  const [rows] = await db.query(
+  const { rows } = await db.query(
     "SELECT user_id FROM users WHERE role='ADMIN'"
   );
   return rows;
@@ -294,7 +270,7 @@ export const createNotification = async (
 
   await db.query(
     `INSERT INTO notifications (user_id, message, type, ref_id)
-     VALUES (?, ?, ?, ?)`,
+     VALUES ($1, $2, $3, $4)`,
     [user_id, message, type, ref_id]
   );
 };
@@ -313,7 +289,7 @@ export const createNotificationOnce = async (
 };
 
 export const listRequests = async () => {
-  const [rows] = await db.query(
+  const { rows } = await db.query(
     `SELECT
        ar.id,
        ar.user_id,
@@ -340,14 +316,14 @@ export const listRequests = async () => {
 };
 
 export const deleteRequest = async (id) => {
-  const conn = await db.getConnection();
+  const conn = await db.connect();
 
   try {
-    await conn.beginTransaction();
+    await conn.query("BEGIN");
 
     await conn.query(
       `DELETE FROM notifications
-       WHERE ref_id=?
+       WHERE ref_id=$1
        AND type IN (
          'AVAILABILITY_FILL_REQUEST',
          'AVAILABILITY_FILL_REMINDER',
@@ -357,15 +333,15 @@ export const deleteRequest = async (id) => {
       [id]
     );
 
-    const [result] = await conn.query(
-      "DELETE FROM availability_requests WHERE id=?",
+    const result = await conn.query(
+      "DELETE FROM availability_requests WHERE id=$1",
       [id]
     );
 
-    await conn.commit();
-    return result.affectedRows || 0;
+    await conn.query("COMMIT");
+    return result.rowCount || 0;
   } catch (err) {
-    await conn.rollback();
+    await conn.query("ROLLBACK");
     throw err;
   } finally {
     conn.release();
@@ -377,15 +353,15 @@ export const createFillRequests = async (month, year, employeeId = null) => {
   let employeeFilter = "";
 
   if (employeeId) {
-    employeeFilter = " AND e.employee_id = ?";
+    employeeFilter = " AND e.employee_id = $1";
     params.push(employeeId);
   }
 
-  const [employees] = await db.query(
+  const { rows: employees } = await db.query(
     `SELECT u.user_id, e.employee_id
      FROM users u
      JOIN employees e ON e.user_id = u.user_id
-     WHERE u.role='EMPLOYEE' AND u.status = 1${employeeFilter}`,
+     WHERE u.role='EMPLOYEE' AND u.status = TRUE${employeeFilter}`,
     params
   );
 
@@ -402,18 +378,18 @@ export const createFillRequests = async (month, year, employeeId = null) => {
       continue;
     }
 
-    const [availability] = await db.query(
-      `SELECT DATE_FORMAT(work_date, '%Y-%m-%d') as date, shift_id
+    const { rows: availability } = await db.query(
+      `SELECT TO_CHAR(work_date, 'YYYY-MM-DD') as date, shift_id
        FROM employee_availability
-       WHERE employee_id=?
-       AND MONTH(work_date)=?
-       AND YEAR(work_date)=?`,
+       WHERE employee_id=$1
+       AND EXTRACT(MONTH FROM work_date)=$2
+       AND EXTRACT(YEAR FROM work_date)=$3`,
       [employee.employee_id, month, year]
     );
 
-    const [result] = await db.query(
+    const result = await db.query(
       `INSERT INTO availability_requests (user_id, employee_id, month, year, data)
-       VALUES (?, ?, ?, ?, ?)`,
+       VALUES ($1, $2, $3, $4, $5) RETURNING id`,
       [
         employee.user_id,
         employee.employee_id,
@@ -424,7 +400,7 @@ export const createFillRequests = async (month, year, employeeId = null) => {
     );
 
     createdRequests.push({
-      request_id: result.insertId,
+      request_id: result.rows[0].id,
       user_id: employee.user_id,
       employee_id: employee.employee_id,
     });
@@ -434,8 +410,8 @@ export const createFillRequests = async (month, year, employeeId = null) => {
 };
 
 export const getEmployeeByUserId = async (user_id) => {
-  const [rows] = await db.query(
-    "SELECT employee_id, name FROM employees WHERE user_id=?",
+  const { rows } = await db.query(
+    "SELECT employee_id, name FROM employees WHERE user_id=$1",
     [user_id]
   );
 

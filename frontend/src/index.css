@@ -1,10 +1,35 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+:root {
+  --qs-canvas: #f8fafc;
+  --qs-surface: #ffffff;
+  --qs-surface-subtle: #f8fafc;
+  --qs-border: #e2e8f0;
+  --qs-border-strong: #cbd5e1;
+  --qs-text: #0f172a;
+  --qs-text-muted: #475569;
+  --qs-text-subtle: #64748b;
+  --qs-primary: #4f46e5;
+  --qs-primary-hover: #4338ca;
+  --qs-primary-soft: #eef2ff;
+  --qs-focus: rgba(79, 70, 229, 0.28);
+  --qs-radius-control: 0.5rem;
+  --qs-radius-card: 0.75rem;
+  --qs-radius-dialog: 1rem;
+  --qs-shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px rgba(15, 23, 42, 0.04);
+}
+
+html {
+  background: var(--qs-canvas);
+  scroll-behavior: smooth;
+}
+
 body {
-  background-color: #ffffff;
+  background-color: var(--qs-canvas);
   font-family:
-    "Segoe UI", Arial, Tahoma, ui-sans-serif, system-ui, -apple-system,
+    "Inter", "Segoe UI", Arial, Tahoma, ui-sans-serif, system-ui, -apple-system,
     BlinkMacSystemFont, sans-serif;
   color: #111827;
   font-synthesis: none;
@@ -31,11 +56,82 @@ textarea {
 .font-sans,
 [class*="font-sans"] {
   font-family:
-    "Segoe UI", Arial, Tahoma, ui-sans-serif, system-ui, -apple-system,
+    "Inter", "Segoe UI", Arial, Tahoma, ui-sans-serif, system-ui, -apple-system,
     BlinkMacSystemFont, sans-serif;
 }
 table {
   border-collapse: collapse;
+}
+
+button,
+a,
+input,
+select,
+textarea,
+[tabindex]:not([tabindex="-1"]) {
+  -webkit-tap-highlight-color: transparent;
+}
+
+:focus-visible {
+  outline: 3px solid var(--qs-focus);
+  outline-offset: 2px;
+}
+
+.ui-page-header {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  border: 1px solid var(--qs-border);
+  border-radius: var(--qs-radius-dialog);
+  background: var(--qs-surface);
+  padding: 1.25rem;
+  box-shadow: var(--qs-shadow-card);
+}
+
+.ui-eyebrow {
+  margin-bottom: 0.375rem;
+  color: var(--qs-primary);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.ui-page-title {
+  color: var(--qs-text);
+  font-size: 1.5rem;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 2rem;
+}
+
+.ui-page-description {
+  margin-top: 0.375rem;
+  max-width: 48rem;
+  color: var(--qs-text-muted);
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.5rem;
+}
+
+.ui-page-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+@media (min-width: 640px) {
+  .ui-page-header {
+    padding: 1.5rem;
+  }
+}
+
+@media (min-width: 1024px) {
+  .ui-page-header {
+    align-items: flex-end;
+    flex-direction: row;
+    justify-content: space-between;
+  }
 }
 .fc {
   max-width: 100%;
@@ -218,6 +314,11 @@ table {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+  }
   .ai-panel-enter,
   .ai-message-enter,
   .ai-float,

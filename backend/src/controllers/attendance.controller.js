@@ -1,7 +1,7 @@
 import database from "../config/db.js";
 import { sendUserEmail } from "../services/emailNotification.service.js";
 
-const LOCAL_NOW_SQL = "(UTC_TIMESTAMP() + INTERVAL 7 HOUR)";
+const LOCAL_NOW_SQL = "(NOW() AT TIME ZONE 'Asia/Ho_Chi_Minh')";
 const TODAY_SQL = `DATE(${LOCAL_NOW_SQL})`;
 const VIETNAM_TIMEZONE_OFFSET = "+07:00";
 const OVERNIGHT_VISIBILITY_GRACE_HOURS = 2;
@@ -62,29 +62,26 @@ const TODAY_OR_RECENT_OVERNIGHT_WHERE = `
   AND (
     s.work_date = ${TODAY_SQL}
     OR (
-      s.work_date = DATE_SUB(${TODAY_SQL}, INTERVAL 1 DAY)
+      s.work_date = (${TODAY_SQL} - 1)
       AND sh.end_time <= sh.start_time
-      AND DATE_ADD(
-        DATE_ADD(TIMESTAMP(s.work_date, sh.end_time), INTERVAL 1 DAY),
-        INTERVAL ${OVERNIGHT_VISIBILITY_GRACE_HOURS} HOUR
-      ) >= ${LOCAL_NOW_SQL}
+      AND (s.work_date + sh.end_time + INTERVAL '1 day' + ${OVERNIGHT_VISIBILITY_GRACE_HOURS} * INTERVAL '1 hour') >= ${LOCAL_NOW_SQL}
     )
   )`;
 
 async function getTodaySchedulesForEmployee(employeeId) {
-  const [schedules] = await database.query(
+  const { rows: schedules } = await database.query(
     `SELECT
-      CAST(s.schedule_id AS CHAR) AS schedule_id,
-      CAST(s.employee_id AS CHAR) AS employee_id,
+      CAST(s.schedule_id AS TEXT) AS schedule_id,
+      CAST(s.employee_id AS TEXT) AS employee_id,
       e.name AS employee_name,
-      DATE_FORMAT(s.work_date, '%Y-%m-%d') AS work_date,
+      TO_CHAR(s.work_date, 'YYYY-MM-DD') AS work_date,
       sh.shift_name,
-      TIME_FORMAT(sh.start_time, '%H:%i:%s') AS start_time,
-      TIME_FORMAT(sh.end_time, '%H:%i:%s') AS end_time
+      TO_CHAR(sh.start_time, 'HH24:MI:SS') AS start_time,
+      TO_CHAR(sh.end_time, 'HH24:MI:SS') AS end_time
      FROM schedules s
      JOIN employees e ON s.employee_id = e.employee_id
      JOIN shifts sh ON s.shift_id = sh.shift_id
-     WHERE s.employee_id = ?
+     WHERE s.employee_id = $1
        AND s.status = 'PUBLISHED'
        ${TODAY_OR_RECENT_OVERNIGHT_WHERE}`,
     [employeeId]
@@ -99,22 +96,22 @@ async function getTodaySchedulesForEmployee(employeeId) {
 }
 
 async function getUpcomingSchedulesForEmployee(employeeId, daysAhead = 90) {
-  const [schedules] = await database.query(
+  const { rows: schedules } = await database.query(
     `SELECT
-      CAST(s.schedule_id AS CHAR) AS schedule_id,
-      CAST(s.employee_id AS CHAR) AS employee_id,
+      CAST(s.schedule_id AS TEXT) AS schedule_id,
+      CAST(s.employee_id AS TEXT) AS employee_id,
       e.name AS employee_name,
-      DATE_FORMAT(s.work_date, '%Y-%m-%d') AS work_date,
+      TO_CHAR(s.work_date, 'YYYY-MM-DD') AS work_date,
       sh.shift_name,
-      TIME_FORMAT(sh.start_time, '%H:%i:%s') AS start_time,
-      TIME_FORMAT(sh.end_time, '%H:%i:%s') AS end_time
+      TO_CHAR(sh.start_time, 'HH24:MI:SS') AS start_time,
+      TO_CHAR(sh.end_time, 'HH24:MI:SS') AS end_time
      FROM schedules s
      JOIN employees e ON s.employee_id = e.employee_id
      JOIN shifts sh ON s.shift_id = sh.shift_id
-     WHERE s.employee_id = ?
+     WHERE s.employee_id = $1
        AND s.status = 'PUBLISHED'
        AND s.work_date >= ${TODAY_SQL}
-       AND s.work_date <= DATE_ADD(${TODAY_SQL}, INTERVAL ? DAY)`,
+       AND s.work_date <= (${TODAY_SQL} + $2::int)`,
     [employeeId, daysAhead]
   );
 
@@ -184,99 +181,30 @@ function buildContiguousScheduleGroups(schedules) {
 }
 
 async function getCurrentUser(userId) {
-  const [users] = await database.query(
-    "SELECT user_id, role FROM users WHERE user_id = ?",
+  const { rows: users } = await database.query(
+    "SELECT user_id, role FROM users WHERE user_id = $1",
     [userId]
   );
   return users[0] || null;
 }
 
 async function getEmployeeByUserId(userId) {
-  const [employees] = await database.query(
-    "SELECT employee_id FROM employees WHERE user_id = ?",
+  const { rows: employees } = await database.query(
+    "SELECT employee_id FROM employees WHERE user_id = $1",
     [userId]
   );
   return employees[0] || null;
 }
 
 async function getAdminUsers() {
-  const [admins] = await database.query(
+  const { rows: admins } = await database.query(
     "SELECT user_id FROM users WHERE role = 'ADMIN'"
   );
   return admins;
 }
 
-async function ensureLateRequestTable() {
-  await database.query(
-    `CREATE TABLE IF NOT EXISTS attendance_late_requests (
-      late_request_id INT AUTO_INCREMENT PRIMARY KEY,
-      employee_id INT NOT NULL,
-      schedule_id INT NOT NULL,
-      requested_minutes INT NOT NULL,
-      late_until DATETIME NOT NULL,
-      status VARCHAR(20) DEFAULT 'PENDING',
-      reason TEXT,
-      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-      decided_at DATETIME NULL,
-      FOREIGN KEY (employee_id) REFERENCES employees(employee_id) ON DELETE CASCADE,
-      FOREIGN KEY (schedule_id) REFERENCES schedules(schedule_id) ON DELETE CASCADE,
-      INDEX idx_late_request_employee (employee_id),
-      INDEX idx_late_request_schedule (schedule_id),
-      INDEX idx_late_request_status (status)
-    )`
-  );
-}
-
-async function ensureAttendanceSettings() {
-  await database.query(
-    `CREATE TABLE IF NOT EXISTS attendance_settings (
-      setting_key VARCHAR(80) PRIMARY KEY,
-      setting_value VARCHAR(255) NOT NULL,
-      updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-    )`
-  );
-
-  const defaults = {
-    require_gps: "false",
-    workplace_latitude: "",
-    workplace_longitude: "",
-    allowed_radius_meters: String(DEFAULT_ATTENDANCE_SETTINGS.allowed_radius_meters),
-  };
-
-  for (const [key, value] of Object.entries(defaults)) {
-    await database.query(
-      `INSERT INTO attendance_settings (setting_key, setting_value)
-       VALUES (?, ?)
-       ON DUPLICATE KEY UPDATE setting_value = setting_value`,
-      [key, value]
-    );
-  }
-}
-
-async function ensureAttendanceLocationColumns() {
-  const columns = [
-    ["check_in_latitude", "DOUBLE NULL"],
-    ["check_in_longitude", "DOUBLE NULL"],
-    ["check_in_accuracy", "DOUBLE NULL"],
-    ["check_out_latitude", "DOUBLE NULL"],
-    ["check_out_longitude", "DOUBLE NULL"],
-    ["check_out_accuracy", "DOUBLE NULL"],
-  ];
-
-  for (const [column, definition] of columns) {
-    try {
-      await database.query(`ALTER TABLE attendance ADD COLUMN ${column} ${definition}`);
-    } catch (error) {
-      if (!String(error.message || "").includes("Duplicate column")) {
-        throw error;
-      }
-    }
-  }
-}
-
 async function getAttendanceSettingsValue() {
-  await ensureAttendanceSettings();
-  const [rows] = await database.query(
+  const { rows } = await database.query(
     "SELECT setting_key, setting_value FROM attendance_settings"
   );
   const values = Object.fromEntries(rows.map((row) => [row.setting_key, row.setting_value]));
@@ -386,11 +314,11 @@ async function notifyAdmins({ type, message, refId = null, dedupe = false }) {
 
   for (const admin of admins) {
     if (dedupe) {
-      const [existing] = await database.query(
+      const { rows: existing } = await database.query(
         `SELECT notification_id
          FROM notifications
-         WHERE user_id = ? AND type = ? AND ref_id <=> ?
-           AND message = ?
+         WHERE user_id = $1 AND type = $2 AND ref_id IS NOT DISTINCT FROM $3
+           AND message = $4
          LIMIT 1`,
         [admin.user_id, type, refId, message]
       );
@@ -402,7 +330,7 @@ async function notifyAdmins({ type, message, refId = null, dedupe = false }) {
 
     await database.query(
       `INSERT INTO notifications (user_id, message, type, ref_id)
-       VALUES (?, ?, ?, ?)`,
+       VALUES ($1, $2, $3, $4)`,
       [admin.user_id, message, type, refId]
     );
     try {
@@ -420,7 +348,7 @@ async function notifyUser(userId, type, message, refId = null) {
   if (!userId) return;
   await database.query(
     `INSERT INTO notifications (user_id, message, type, ref_id)
-     VALUES (?, ?, ?, ?)`,
+     VALUES ($1, $2, $3, $4)`,
     [userId, message, type, refId]
   );
   try {
@@ -450,7 +378,7 @@ async function notifyAttendanceCheckIn(schedule, attendanceStatus) {
 let lastMissingAttendanceScanAt = 0;
 let missingAttendanceScanPromise = null;
 
-async function scanMissingAttendanceNotificationsIfStale() {
+export async function scanMissingAttendanceNotificationsIfStale() {
   const now = Date.now();
 
   if (missingAttendanceScanPromise) {
@@ -471,15 +399,15 @@ async function scanMissingAttendanceNotificationsIfStale() {
 
 export async function scanMissingAttendanceNotifications() {
   try {
-    const [groups] = await database.query(
+    const { rows: groups } = await database.query(
       `SELECT
-        DATE_FORMAT(s.work_date, '%Y-%m-%d') AS work_date,
+        TO_CHAR(s.work_date, 'YYYY-MM-DD') AS work_date,
         s.shift_id,
         sh.shift_name,
-        TIME_FORMAT(sh.start_time, '%H:%i:%s') AS start_time,
-        TIME_FORMAT(sh.end_time, '%H:%i:%s') AS end_time,
+        TO_CHAR(sh.start_time, 'HH24:MI:SS') AS start_time,
+        TO_CHAR(sh.end_time, 'HH24:MI:SS') AS end_time,
         COUNT(*) AS missing_count,
-        GROUP_CONCAT(e.name ORDER BY e.name SEPARATOR ', ') AS employee_names
+        STRING_AGG(e.name, ', ' ORDER BY e.name) AS employee_names
        FROM schedules s
        JOIN employees e ON s.employee_id = e.employee_id
        JOIN shifts sh ON s.shift_id = sh.shift_id
@@ -489,15 +417,15 @@ export async function scanMissingAttendanceNotifications() {
          AND (
            CASE
              WHEN sh.end_time > sh.start_time
-               THEN TIMESTAMP(s.work_date, sh.end_time)
-             ELSE DATE_ADD(TIMESTAMP(s.work_date, sh.end_time), INTERVAL 1 DAY)
+               THEN (s.work_date + sh.end_time)
+             ELSE (s.work_date + sh.end_time + INTERVAL '1 day')
            END
          ) <= ${LOCAL_NOW_SQL}
          AND DATE(
            CASE
              WHEN sh.end_time > sh.start_time
-               THEN TIMESTAMP(s.work_date, sh.end_time)
-             ELSE DATE_ADD(TIMESTAMP(s.work_date, sh.end_time), INTERVAL 1 DAY)
+               THEN (s.work_date + sh.end_time)
+             ELSE (s.work_date + sh.end_time + INTERVAL '1 day')
            END
          ) = ${TODAY_SQL}
        GROUP BY s.work_date, s.shift_id, sh.shift_name, sh.start_time, sh.end_time`
@@ -519,21 +447,21 @@ export async function scanMissingAttendanceNotifications() {
 }
 
 async function getAttendanceRecords(extraWhere = "", params = [], orderBy = "") {
-  const [rows] = await database.query(
+  const { rows } = await database.query(
     `SELECT
-      CAST(s.schedule_id AS CHAR) AS schedule_id,
-      CAST(s.employee_id AS CHAR) AS employee_id,
+      CAST(s.schedule_id AS TEXT) AS schedule_id,
+      CAST(s.employee_id AS TEXT) AS employee_id,
       e.name AS employee_name,
       e.email,
-      CAST(s.shift_id AS CHAR) AS shift_id,
+      CAST(s.shift_id AS TEXT) AS shift_id,
       sh.shift_name,
-      TIME_FORMAT(sh.start_time, '%H:%i:%s') AS start_time,
-      TIME_FORMAT(sh.end_time, '%H:%i:%s') AS end_time,
-      DATE_FORMAT(s.work_date, '%Y-%m-%d') AS work_date,
+      TO_CHAR(sh.start_time, 'HH24:MI:SS') AS start_time,
+      TO_CHAR(sh.end_time, 'HH24:MI:SS') AS end_time,
+      TO_CHAR(s.work_date, 'YYYY-MM-DD') AS work_date,
       s.status AS schedule_status,
-      CAST(a.attendance_id AS CHAR) AS attendance_id,
-      DATE_FORMAT(a.check_in, '%Y-%m-%d %H:%i:%s') AS check_in,
-      DATE_FORMAT(a.check_out, '%Y-%m-%d %H:%i:%s') AS check_out,
+      CAST(a.attendance_id AS TEXT) AS attendance_id,
+      TO_CHAR(a.check_in, 'YYYY-MM-DD HH24:MI:SS') AS check_in,
+      TO_CHAR(a.check_out, 'YYYY-MM-DD HH24:MI:SS') AS check_out,
       a.status AS attendance_status
      FROM schedules s
      JOIN employees e ON s.employee_id = e.employee_id
@@ -569,7 +497,6 @@ async function getAttendanceRecords(extraWhere = "", params = [], orderBy = "") 
 
 export async function getTodayAttendance(req, res) {
   try {
-    await ensureLateRequestTable();
     await scanMissingAttendanceNotificationsIfStale();
 
     const user = await getCurrentUser(req.user?.user_id);
@@ -588,7 +515,7 @@ export async function getTodayAttendance(req, res) {
         return res.json([]);
       }
 
-      where += " AND s.employee_id = ?";
+      where += ` AND s.employee_id = $${params.length + 1}`;
       params.push(employee.employee_id);
     }
 
@@ -618,13 +545,13 @@ export async function getAttendanceHistory(req, res) {
     let where = "";
 
     if (startDate && endDate) {
-      where += " AND s.work_date BETWEEN ? AND ?";
+      where += ` AND s.work_date BETWEEN $${params.length + 1} AND $${params.length + 2}`;
       params.push(startDate, endDate);
     }
 
     if (user.role === "ADMIN") {
       if (employee_id) {
-        where += " AND s.employee_id = ?";
+        where += ` AND s.employee_id = $${params.length + 1}`;
         params.push(employee_id);
       }
     } else {
@@ -637,7 +564,7 @@ export async function getAttendanceHistory(req, res) {
         });
       }
 
-      where += " AND s.employee_id = ?";
+      where += ` AND s.employee_id = $${params.length + 1}`;
       params.push(employee.employee_id);
     }
 
@@ -708,7 +635,6 @@ export async function updateAttendanceSettings(req, res) {
       return res.status(400).json({ message: "Cả vĩ độ và kinh độ đều phải được cung cấp hoặc bỏ trống" });
     }
 
-    await ensureAttendanceSettings();
     const entries = {
       require_gps: requireGps ? "true" : "false",
       workplace_latitude: latitude === null ? "" : String(latitude),
@@ -719,8 +645,8 @@ export async function updateAttendanceSettings(req, res) {
     for (const [key, value] of Object.entries(entries)) {
       await database.query(
         `INSERT INTO attendance_settings (setting_key, setting_value)
-         VALUES (?, ?)
-         ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)`,
+         VALUES ($1, $2)
+         ON CONFLICT (setting_key) DO UPDATE SET setting_value = EXCLUDED.setting_value`,
         [key, value]
       );
     }
@@ -735,7 +661,6 @@ export async function updateAttendanceSettings(req, res) {
 
 export async function getLateRequestOptions(req, res) {
   try {
-    await ensureLateRequestTable();
     const user = await getCurrentUser(req.user?.user_id);
 
     if (!user) {
@@ -757,14 +682,13 @@ export async function getLateRequestOptions(req, res) {
     const pendingByScheduleId = new Map();
 
     if (scheduleIds.length) {
-      const placeholders = scheduleIds.map(() => "?").join(",");
-      const [pendingRequests] = await database.query(
+      const { rows: pendingRequests } = await database.query(
         `SELECT late_request_id, schedule_id
          FROM attendance_late_requests
-         WHERE employee_id = ?
-           AND schedule_id IN (${placeholders})
+         WHERE employee_id = $1
+           AND schedule_id = ANY($2::int[])
            AND status = 'PENDING'`,
-        [employee.employee_id, ...scheduleIds]
+        [employee.employee_id, scheduleIds]
       );
 
       pendingRequests.forEach((request) => {
@@ -794,8 +718,6 @@ export async function getLateRequestOptions(req, res) {
 
 export async function markAttendance(req, res) {
   try {
-    await ensureLateRequestTable();
-    await ensureAttendanceLocationColumns();
     const user = await getCurrentUser(req.user?.user_id);
 
     if (!user) {
@@ -833,10 +755,9 @@ export async function markAttendance(req, res) {
     const checkInOpenAt = new Date(groupStart.getTime() - 15 * 60 * 1000);
     const now = new Date();
     const scheduleIds = groupSchedules.map((item) => item.schedule_id);
-    const schedulePlaceholders = scheduleIds.map(() => "?").join(",");
-    const [existingRows] = await database.query(
-      `SELECT * FROM attendance WHERE schedule_id IN (${schedulePlaceholders})`,
-      scheduleIds
+    const { rows: existingRows } = await database.query(
+      `SELECT * FROM attendance WHERE schedule_id = ANY($1::int[])`,
+      [scheduleIds]
     );
     const existingByScheduleId = new Map(
       existingRows.map((row) => [Number(row.schedule_id), row])
@@ -853,15 +774,15 @@ export async function markAttendance(req, res) {
         });
       }
 
-      const [approvedLateRequests] = await database.query(
+      const { rows: approvedLateRequests } = await database.query(
         `SELECT late_until
          FROM attendance_late_requests
-         WHERE employee_id = ?
-           AND schedule_id IN (${schedulePlaceholders})
+         WHERE employee_id = $1
+           AND schedule_id = ANY($2::int[])
            AND status = 'APPROVED'
          ORDER BY late_until DESC
          LIMIT 1`,
-        [employee.employee_id, ...scheduleIds]
+        [employee.employee_id, scheduleIds]
       );
       const approvedLateUntil = approvedLateRequests[0]?.late_until
         ? new Date(approvedLateRequests[0].late_until)
@@ -878,11 +799,11 @@ export async function markAttendance(req, res) {
           await database.query(
             `UPDATE attendance
              SET check_in = ${LOCAL_NOW_SQL},
-                 status = ?,
-                 check_in_latitude = ?,
-                 check_in_longitude = ?,
-                 check_in_accuracy = ?
-             WHERE attendance_id = ?`,
+                 status = $1,
+                 check_in_latitude = $2,
+                 check_in_longitude = $3,
+                 check_in_accuracy = $4
+             WHERE attendance_id = $5`,
             [
               attendanceStatus,
               gps.latitude,
@@ -902,7 +823,7 @@ export async function markAttendance(req, res) {
               check_in_longitude,
               check_in_accuracy
             )
-             VALUES (?, ?, ${LOCAL_NOW_SQL}, ?, ?, ?, ?)`,
+             VALUES ($1, $2, ${LOCAL_NOW_SQL}, $3, $4, $5, $6)`,
             [
               employee.employee_id,
               groupSchedule.schedule_id,
@@ -935,11 +856,11 @@ export async function markAttendance(req, res) {
     await database.query(
       `UPDATE attendance
        SET check_out = ${LOCAL_NOW_SQL},
-           check_out_latitude = ?,
-           check_out_longitude = ?,
-           check_out_accuracy = ?
-       WHERE schedule_id IN (${schedulePlaceholders})`,
-      [gps.latitude, gps.longitude, gps.accuracy, ...scheduleIds]
+           check_out_latitude = $1,
+           check_out_longitude = $2,
+           check_out_accuracy = $3
+       WHERE schedule_id = ANY($4::int[])`,
+      [gps.latitude, gps.longitude, gps.accuracy, scheduleIds]
     );
 
     res.json({ message: "Đã ghi nhận chấm công ra" });
@@ -951,7 +872,6 @@ export async function markAttendance(req, res) {
 
 export async function requestLateAttendance(req, res) {
   try {
-    await ensureLateRequestTable();
     const user = await getCurrentUser(req.user?.user_id);
 
     if (!user) {
@@ -985,15 +905,14 @@ export async function requestLateAttendance(req, res) {
     }
 
     const scheduleIds = groupSchedules.map((item) => item.schedule_id);
-    const schedulePlaceholders = scheduleIds.map(() => "?").join(",");
-    const [existing] = await database.query(
+    const { rows: existing } = await database.query(
       `SELECT late_request_id
        FROM attendance_late_requests
-       WHERE employee_id = ?
-         AND schedule_id IN (${schedulePlaceholders})
+       WHERE employee_id = $1
+         AND schedule_id = ANY($2::int[])
          AND status = 'PENDING'
        LIMIT 1`,
-      [employee.employee_id, ...scheduleIds]
+      [employee.employee_id, scheduleIds]
     );
 
     if (existing.length) {
@@ -1003,10 +922,10 @@ export async function requestLateAttendance(req, res) {
     const lateUntil = new Date(groupStart.getTime() + minutes * 60 * 1000);
     const groupName = groupSchedules.map((item) => item.shift_name).join("-");
     const groupTime = `${groupSchedules[0].start_time.slice(0, 5)}-${groupSchedules[groupSchedules.length - 1].end_time.slice(0, 5)}`;
-    const [result] = await database.query(
+    const result = await database.query(
       `INSERT INTO attendance_late_requests
         (employee_id, schedule_id, requested_minutes, late_until, reason)
-       VALUES (?, ?, ?, ?, ?)`,
+       VALUES ($1, $2, $3, $4, $5) RETURNING late_request_id`,
       [
         employee.employee_id,
         groupSchedules[0].schedule_id,
@@ -1019,10 +938,10 @@ export async function requestLateAttendance(req, res) {
     await notifyAdmins({
       type: "ATTENDANCE_LATE_REQUEST",
       message: `${groupSchedules[0].employee_name} xin trễ ${minutes} phút cho ${groupName} (${groupTime}) ngày ${groupSchedules[0].work_date}.`,
-      refId: result.insertId,
+      refId: result.rows[0].late_request_id,
     });
 
-    res.json({ message: "Đã gửi yêu cầu xin trễ", request_id: result.insertId });
+    res.json({ message: "Đã gửi yêu cầu xin trễ", request_id: result.rows[0].late_request_id });
   } catch (error) {
     console.error("[requestLateAttendance] Error:", error);
     res.status(500).json({ message: error.message });
@@ -1031,7 +950,6 @@ export async function requestLateAttendance(req, res) {
 
 export async function respondLateAttendance(req, res) {
   try {
-    await ensureLateRequestTable();
     const user = await getCurrentUser(req.user?.user_id);
 
     if (!user || user.role !== "ADMIN") {
@@ -1046,16 +964,16 @@ export async function respondLateAttendance(req, res) {
       return res.status(400).json({ message: "Hành động không hợp lệ" });
     }
 
-    const [requests] = await database.query(
+    const { rows: requests } = await database.query(
       `SELECT lr.*, e.name AS employee_name, e.user_id, sh.shift_name,
-              DATE_FORMAT(s.work_date, '%Y-%m-%d') AS work_date,
-              TIME_FORMAT(sh.start_time, '%H:%i:%s') AS start_time,
-              TIME_FORMAT(sh.end_time, '%H:%i:%s') AS end_time
+              TO_CHAR(s.work_date, 'YYYY-MM-DD') AS work_date,
+              TO_CHAR(sh.start_time, 'HH24:MI:SS') AS start_time,
+              TO_CHAR(sh.end_time, 'HH24:MI:SS') AS end_time
        FROM attendance_late_requests lr
        JOIN employees e ON lr.employee_id = e.employee_id
        JOIN schedules s ON lr.schedule_id = s.schedule_id
        JOIN shifts sh ON s.shift_id = sh.shift_id
-       WHERE lr.late_request_id = ?`,
+       WHERE lr.late_request_id = $1`,
       [id]
     );
     const request = requests[0];
@@ -1070,8 +988,8 @@ export async function respondLateAttendance(req, res) {
 
     await database.query(
       `UPDATE attendance_late_requests
-       SET status = ?, decided_at = ${LOCAL_NOW_SQL}
-       WHERE late_request_id = ?`,
+       SET status = $1, decided_at = NOW()
+       WHERE late_request_id = $2`,
       [nextStatus, id]
     );
 
@@ -1110,20 +1028,20 @@ async function markAttendanceLegacy(req, res) {
       return res.status(400).json({ message: "schedule_id và action không hợp lệ" });
     }
 
-    const [schedules] = await database.query(
+    const { rows: schedules } = await database.query(
       `SELECT
         s.schedule_id,
         s.employee_id,
         e.name AS employee_name,
-        DATE_FORMAT(s.work_date, '%Y-%m-%d') AS work_date,
+        TO_CHAR(s.work_date, 'YYYY-MM-DD') AS work_date,
         sh.shift_name,
-        TIME_FORMAT(sh.start_time, '%H:%i:%s') AS start_time,
-        TIME_FORMAT(sh.end_time, '%H:%i:%s') AS end_time
+        TO_CHAR(sh.start_time, 'HH24:MI:SS') AS start_time,
+        TO_CHAR(sh.end_time, 'HH24:MI:SS') AS end_time
        FROM schedules s
        JOIN employees e ON s.employee_id = e.employee_id
        JOIN shifts sh ON s.shift_id = sh.shift_id
-       WHERE s.schedule_id = ?
-         AND s.employee_id = ?
+       WHERE s.schedule_id = $1
+         AND s.employee_id = $2
          AND s.status = 'PUBLISHED'
          AND s.work_date = ${TODAY_SQL}`,
       [schedule_id, employee.employee_id]
@@ -1143,8 +1061,8 @@ async function markAttendanceLegacy(req, res) {
 
     const checkInOpenAt = new Date(shiftStart.getTime() - 15 * 60 * 1000);
     const now = new Date();
-    const [existingRows] = await database.query(
-      "SELECT * FROM attendance WHERE schedule_id = ?",
+    const { rows: existingRows } = await database.query(
+      "SELECT * FROM attendance WHERE schedule_id = $1",
       [schedule_id]
     );
     const existing = existingRows[0];
@@ -1164,7 +1082,7 @@ async function markAttendanceLegacy(req, res) {
 
       await database.query(
         `INSERT INTO attendance (employee_id, schedule_id, check_in, status)
-         VALUES (?, ?, ${LOCAL_NOW_SQL}, ?)`,
+         VALUES ($1, $2, ${LOCAL_NOW_SQL}, $3)`,
         [employee.employee_id, schedule_id, attendanceStatus]
       );
 
@@ -1188,7 +1106,7 @@ async function markAttendanceLegacy(req, res) {
     await database.query(
       `UPDATE attendance
        SET check_out = ${LOCAL_NOW_SQL}
-       WHERE schedule_id = ?`,
+       WHERE schedule_id = $1`,
       [schedule_id]
     );
 
