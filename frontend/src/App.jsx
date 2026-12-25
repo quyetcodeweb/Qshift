@@ -14,6 +14,7 @@ import ProfilePage from "./pages/ProfilePage";
 import PayrollPage from "./pages/PayrollPage";
 import ShiftSwapManagementPage from "./pages/ShiftSwapManagementPage";
 import StatisticsPage from "./pages/StatisticsPage";
+import SettingsPage from "./pages/SettingsPage";
 import { getRole, isLoggedIn } from "./utils/auth";
 
 function App() {
@@ -120,6 +121,7 @@ function App() {
           }
         />
         <Route path="notifications" element={<NotificationPage />} />
+        <Route path="settings" element={<SettingsPage />} />
 
         {/* ADMIN */}
         <Route

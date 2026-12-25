@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, Outlet, useLocation } from "react-router-dom";
 import {
   BellIcon,
+  Cog6ToothIcon,
   EllipsisHorizontalIcon,
   XMarkIcon,
 } from "@heroicons/react/24/outline";
@@ -11,6 +12,7 @@ import {
   getMobilePrimaryNavigation,
   getNavigation,
   NOTIFICATIONS_ITEM,
+  SETTINGS_ITEM,
 } from "./navigation";
 import api from "../services/api";
 import { getRole, getUser, logout } from "../utils/auth";
@@ -140,6 +142,13 @@ function MobileMoreSheet({
                   {notificationCount > 99 ? "99+" : notificationCount}
                 </span>
               )}
+            </Link>
+            <Link
+              to={SETTINGS_ITEM.to}
+              onClick={onClose}
+              className="mt-2 flex min-h-12 items-center gap-2 rounded-xl border border-slate-200 px-3 text-sm font-semibold text-slate-700"
+            >
+              <Cog6ToothIcon className="h-5 w-5" aria-hidden="true" /> Cài đặt
             </Link>
             <button
               type="button"
