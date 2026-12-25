@@ -3,9 +3,10 @@ import { Link, Outlet, useLocation } from "react-router-dom";
 import {
   BellIcon,
   EllipsisHorizontalIcon,
+  KeyIcon,
   XMarkIcon,
 } from "@heroicons/react/24/outline";
-import Sidebar from "./Sidebar";
+import Sidebar, { AdminPasswordDialog } from "./Sidebar";
 import AiManagerChat from "./AiManagerChat";
 import {
   getMobilePrimaryNavigation,
@@ -67,6 +68,7 @@ function MobileMoreSheet({
   navigation,
   pathname,
   notificationCount,
+  onChangePassword,
   onLogout,
 }) {
   if (!open) return null;
@@ -141,6 +143,16 @@ function MobileMoreSheet({
                 </span>
               )}
             </Link>
+            {onChangePassword && (
+              <button
+                type="button"
+                onClick={onChangePassword}
+                className="mt-2 flex min-h-12 w-full items-center gap-2 rounded-xl border border-slate-200 px-3 text-sm font-semibold text-slate-700"
+              >
+                <KeyIcon className="h-5 w-5" aria-hidden="true" />
+                Bảo mật tài khoản
+              </button>
+            )}
             <button
               type="button"
               onClick={onLogout}
@@ -163,6 +175,11 @@ export default function Layout() {
   const [notificationCount, setNotificationCount] = useState(0);
   const [hasAvailabilityAccess, setHasAvailabilityAccess] = useState(role === "ADMIN");
   const [moreOpen, setMoreOpen] = useState(false);
+  const [passwordOpen, setPasswordOpen] = useState(false);
+  const openAdminPassword = role === "ADMIN" ? () => {
+    setMoreOpen(false);
+    setPasswordOpen(true);
+  } : undefined;
 
   const refreshShellData = useCallback(async () => {
     try {
@@ -234,6 +251,7 @@ export default function Layout() {
           profile={profile}
           notificationCount={notificationCount}
           hasAvailabilityAccess={hasAvailabilityAccess}
+          onChangePassword={openAdminPassword}
           onLogout={logout}
         />
       </div>
@@ -288,8 +306,12 @@ export default function Layout() {
         navigation={navigation}
         pathname={location.pathname}
         notificationCount={notificationCount}
+        onChangePassword={openAdminPassword}
         onLogout={logout}
       />
+      {role === "ADMIN" && passwordOpen && (
+        <AdminPasswordDialog onClose={() => setPasswordOpen(false)} />
+      )}
       <AiManagerChat />
     </div>
   );

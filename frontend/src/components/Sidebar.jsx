@@ -64,7 +64,7 @@ function Avatar({ user, profile, className = "" }) {
   );
 }
 
-function AdminPasswordDialog({ open, onClose }) {
+export function AdminPasswordDialog({ onClose }) {
   const [form, setForm] = useState({
     currentPassword: "",
     password: "",
@@ -73,23 +73,15 @@ function AdminPasswordDialog({ open, onClose }) {
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    if (!open) return undefined;
     const handleKeyDown = (event) => {
       if (event.key === "Escape" && !saving) onClose();
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [onClose, open, saving]);
-
-  if (!open) return null;
+  }, [onClose, saving]);
 
   const updateField = (field, value) =>
     setForm((current) => ({ ...current, [field]: value }));
-  const close = (force = false) => {
-    if (saving && !force) return;
-    setForm({ currentPassword: "", password: "", confirmPassword: "" });
-    onClose();
-  };
 
   const submit = async (event) => {
     event.preventDefault();
@@ -119,8 +111,7 @@ function AdminPasswordDialog({ open, onClose }) {
         title: "Đã đổi mật khẩu",
         message: "Mật khẩu quản trị đã được cập nhật.",
       });
-      setForm({ currentPassword: "", password: "", confirmPassword: "" });
-      close(true);
+      onClose();
     } catch (error) {
       window.appPopup?.({
         type: "error",
@@ -137,12 +128,12 @@ function AdminPasswordDialog({ open, onClose }) {
 
   return (
     <div
-      className="fixed inset-0 z-[10002] flex items-end justify-center bg-slate-950/40 p-4 backdrop-blur-sm sm:items-center"
+      className="fixed inset-0 z-[9999] flex items-end justify-center bg-slate-950/40 p-4 backdrop-blur-sm sm:items-center"
       role="presentation"
     >
       <form
         onSubmit={submit}
-        className="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
+        className="max-h-full w-full max-w-md overflow-y-auto rounded-2xl border border-slate-200 bg-white shadow-2xl"
         role="dialog"
         aria-modal="true"
         aria-labelledby="password-dialog-title"
@@ -162,7 +153,8 @@ function AdminPasswordDialog({ open, onClose }) {
             </div>
             <button
               type="button"
-              onClick={close}
+              onClick={onClose}
+              disabled={saving}
               className="flex h-10 w-10 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-100 hover:text-slate-950"
               aria-label="Đóng hộp thoại"
             >
@@ -191,7 +183,8 @@ function AdminPasswordDialog({ open, onClose }) {
         <div className="flex flex-col-reverse gap-2 border-t border-slate-100 bg-slate-50 p-4 sm:flex-row sm:justify-end">
           <button
             type="button"
-            onClick={close}
+            onClick={onClose}
+            disabled={saving}
             className="h-11 rounded-lg border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 transition hover:bg-slate-100"
           >
             Hủy
@@ -216,10 +209,10 @@ export default function Sidebar({
   profile,
   notificationCount,
   hasAvailabilityAccess,
+  onChangePassword,
   onLogout,
 }) {
   const location = useLocation();
-  const [passwordOpen, setPasswordOpen] = useState(false);
   const navigation = getNavigation(role, hasAvailabilityAccess);
   const displayName =
     profile?.name || user?.employee_name || user?.username || "QShift user";
@@ -280,7 +273,7 @@ export default function Sidebar({
         {isAdmin ? (
           <button
             type="button"
-            onClick={() => setPasswordOpen(true)}
+            onClick={onChangePassword}
             className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold text-slate-600 transition hover:bg-slate-100 hover:text-slate-950"
           >
             <KeyIcon className="h-5 w-5" aria-hidden="true" />
@@ -302,7 +295,6 @@ export default function Sidebar({
         </button>
       </div>
 
-      <AdminPasswordDialog open={passwordOpen} onClose={() => setPasswordOpen(false)} />
     </aside>
   );
 }

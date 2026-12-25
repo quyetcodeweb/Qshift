@@ -54,7 +54,7 @@ export const updateUser = async (id, data) => {
   });
 };
 
-export const changeOwnPassword = async (userId, data) => {
+export const changeOwnPassword = async (userId, data = {}) => {
   const existingUser = await userModel.getUserById(userId);
 
   if (!existingUser) {
@@ -63,7 +63,8 @@ export const changeOwnPassword = async (userId, data) => {
     throw error;
   }
 
-  if (!data.currentPassword || !data.newPassword) {
+  if (typeof data.currentPassword !== "string" || !data.currentPassword ||
+      typeof data.newPassword !== "string" || !data.newPassword) {
     const error = new Error("Vui lòng nhập mật khẩu cũ và mật khẩu mới");
     error.statusCode = 400;
     throw error;
@@ -80,32 +81,25 @@ export const changeOwnPassword = async (userId, data) => {
     throw error;
   }
 
-  if (String(data.newPassword).length < 6) {
+  if (data.newPassword.length < 6) {
     const error = new Error("Mật khẩu mới cần ít nhất 6 ký tự");
     error.statusCode = 400;
     throw error;
   }
 
-  if (!data.otp) {
-    const error = new Error("Vui lòng nhập mã OTP đã gửi tới email");
-    error.statusCode = 400;
-    throw error;
+  if (existingUser.role !== "ADMIN") {
+    const code = String(data.otp ?? "").trim();
+    if (!code) {
+      const error = new Error("Vui lòng nhập mã OTP đã gửi tới email");
+      error.statusCode = 400;
+      throw error;
+    }
+    await verifyOtp({ userId, purpose: "password_change", code });
   }
-
-  await verifyOtp({
-    userId,
-    purpose: "password_change",
-    code: data.otp,
-  });
 
   const password = await bcrypt.hash(data.newPassword, 10);
 
-  return await userModel.updateUser(userId, {
-    username: existingUser.username,
-    password,
-    role: existingUser.role,
-    status: existingUser.status,
-  });
+  return userModel.updatePassword(userId, password);
 };
 
 export const sendPasswordOtp = async (userId) => {
@@ -113,6 +107,12 @@ export const sendPasswordOtp = async (userId) => {
   if (!existingUser) {
     const error = new Error("Không tìm thấy tài khoản");
     error.statusCode = 404;
+    throw error;
+  }
+
+  if (existingUser.role === "ADMIN") {
+    const error = new Error("Tài khoản quản trị không cần OTP để đổi mật khẩu");
+    error.statusCode = 403;
     throw error;
   }
 

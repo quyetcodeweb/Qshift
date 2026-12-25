@@ -48,6 +48,10 @@ export const updateUser = async (id, data) => {
   );
 };
 
+export const updatePassword = async (id, password) => {
+  await db.query("UPDATE users SET password=$1 WHERE user_id=$2", [password, id]);
+};
+
 export const deleteUser = async (id) => {
   await db.query("DELETE FROM users WHERE user_id = $1", [id]);
 };

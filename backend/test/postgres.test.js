@@ -54,12 +54,16 @@ test("Qshift API with an isolated PostgreSQL schema", async t => {
   if (!server.listening) await once(server, "listening");
   const base = `http://127.0.0.1:${server.address().port}/api`;
   let admin;
-  async function api(path, method = "GET", data, token = admin) {
+  async function api(path, method = "GET", data, token = admin, expectedStatus) {
     const response = await fetch(base + path, {
       method, headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
       body: JSON.stringify(data),
     });
-    if (!response.ok) assert.fail(`${method} ${path} ${response.status}: ${await response.text()}`);
+    if (expectedStatus !== undefined) {
+      assert.equal(response.status, expectedStatus, `${method} ${path}`);
+    } else if (!response.ok) {
+      assert.fail(`${method} ${path} ${response.status}: ${await response.text()}`);
+    }
     if (path === "/schedules/export") return Buffer.from(await response.arrayBuffer());
     return response.json();
   }
@@ -68,6 +72,17 @@ test("Qshift API with an isolated PostgreSQL schema", async t => {
   await query("INSERT INTO users(username,password,role) VALUES ('admin',$1,'ADMIN')", [await bcrypt.hash(password, 4)]);
   admin = await login("admin", password);
   assert.ok((await api("/db-check")).success);
+  const passwordPath = "/users/me/password";
+  const adminChange = { currentPassword: password, newPassword: randomUUID() };
+  const wrongPassword = await api(passwordPath, "PUT", {
+    ...adminChange, currentPassword: randomUUID(),
+  }, admin, 400);
+  assert.match(wrongPassword.message, /Mật khẩu cũ/);
+  await api(passwordPath, "PUT", { ...adminChange, newPassword: "short" }, admin, 400);
+  await api(passwordPath, "PUT", adminChange, admin, 200);
+  admin = await login("admin", adminChange.newPassword);
+  await api("/users/me/password-otp", "POST", {}, admin, 403);
+  assert.equal(otp, undefined);
   const employee = async phone => (await api("/employees","POST",{
     phone, name: "Test "+phone, email: phone+"@example.invalid", hourly_rate: 25000, birth_date:"2000-01-01", status:"ACTIVE",
   })).employee;
@@ -80,11 +95,20 @@ test("Qshift API with an isolated PostgreSQL schema", async t => {
   assert.equal((await api("/employees/me","GET",undefined,alice)).birth_date, "2000-01-01");
   await api("/employees/me/email-preferences","PUT",{schedule:false},alice);
   assert.equal((await api("/employees/me/email-preferences","GET",undefined,alice)).schedule,false);
+  const newPassword = randomUUID();
+  const employeeChange = { currentPassword: a.rawPassword, newPassword };
+  const missingOtp = await api(passwordPath, "PUT", employeeChange, alice, 400);
+  assert.match(missingOtp.message, /OTP/);
   await api("/users/me/password-otp","POST",{},alice);
   assert.ok(otp);
-  const newPassword = randomUUID();
-  await api("/users/me/password","PUT",{currentPassword:a.rawPassword,newPassword,otp},alice);
+  const invalidOtp = await api(passwordPath, "PUT", { ...employeeChange, otp: "000000" }, alice, 400);
+  assert.match(invalidOtp.message, /OTP/);
+  await api(passwordPath, "PUT", { ...employeeChange, otp }, alice, 200);
   assert.ok(await login(a.username,newPassword));
+  const usedOtp = await api(passwordPath, "PUT", {
+    currentPassword: newPassword, newPassword: randomUUID(), otp,
+  }, alice, 400);
+  assert.match(usedOtp.message, /OTP/);
   const denied = await fetch(base+"/users",{headers:{Authorization:"Bearer "+alice}});
   assert.equal(denied.status,403);
   await api("/shifts","POST",{shift_name:"Night",start_time:"22:00",end_time:"06:00"});
