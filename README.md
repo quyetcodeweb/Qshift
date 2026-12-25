@@ -60,9 +60,11 @@ Vercel phục vụ React/Vite và chuyển `/api/*` đến một
    kiểm tra trang React và `/api/health` để kiểm tra JSON có `"status":"ok"`.
    Gửi `POST /api/auth/login` với JSON `{}` sẽ nhận HTTP 400 vì thiếu thông tin.
    Nếu Vercel trả 404, kiểm tra bản Production đã tạo hàm `/api/qshift` chưa.
-   Đăng nhập với tài khoản thật để kiểm tra kết nối Neon.
+   Nếu API trả 503 với mã `SERVICE_NOT_CONFIGURED`, mở Runtime Logs để xem
+   tên biến còn thiếu, thêm biến cho Production rồi Redeploy. Đăng nhập với
+   tài khoản thật để kiểm tra kết nối Neon.
 
-Vercel dùng trực tiếp `backend/src/app.js`. Khi dùng database mới hoặc có migration
+Hàm Vercel kiểm tra cấu hình trước khi nạp `backend/src/app.js`. Khi dùng database mới hoặc có migration
 mới, chạy `npm run db:init` một lần từ thư mục `backend` trên máy với đúng
 `DATABASE_URL` trước khi triển khai. Không đưa `.admin.env` lên Vercel.
 
