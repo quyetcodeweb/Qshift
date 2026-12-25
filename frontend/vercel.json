@@ -1,0 +1,9 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "regions": ["sin1"],
+  "installCommand": "npm ci && npm --prefix ../backend ci --omit=dev",
+  "rewrites": [
+    { "source": "/api/(.*)", "destination": "/api/qshift" },
+    { "source": "/(.*)", "destination": "/index.html" }
+  ]
+}

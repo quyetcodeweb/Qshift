@@ -43,17 +43,24 @@ frontend đang trỏ đến một máy chủ khác.
 
 ## Triển khai một project Vercel
 
-[Vercel Services](https://vercel.com/docs/services) dùng `vercel.json` ở gốc
-repo để định tuyến `/api/*` tới Express và các trang còn lại tới React/Vite.
+Vercel phục vụ React/Vite và chuyển `/api/*` đến một
+[hàm Node.js](https://vercel.com/docs/functions/runtimes/node-js) chạy Express.
 
-1. Trong **Settings → Build and Deployment**, đặt **Root Directory** về gốc repo
-   (`./`). Tắt các lệnh build, cài đặt và thư mục output ghi đè của frontend cũ.
+1. Trong **Settings → Build and Deployment**, kiểm tra **Root Directory**.
+   Tắt các thiết lập ghi đè cho Install Command, Build Command và Output Directory.
+   - Khuyến nghị để trống (gốc repo). Vercel dùng `vercel.json` và `api/qshift.mjs`.
+   - Nếu đang dùng `frontend`, có thể giữ nguyên và bật **Include files outside
+     the root directory in the Build Step** để đọc thư mục `backend`. Khi đó
+     Vercel dùng `frontend/vercel.json` và `frontend/api/qshift.js`.
 2. Trong **Settings → Environment Variables**, đặt `DATABASE_URL` trỏ đến Neon
    đã khởi tạo và `JWT_SECRET` riêng cho Production. Bổ sung cấu hình SMTP và
    khóa AI nếu dùng. Không thêm tiền tố `VITE_` cho các bí mật này.
    Bản production gọi `/api` cùng tên miền nên có thể bỏ `VITE_API_URL`.
-3. Triển khai commit có cấu hình mới. Mở `/api/health` trên tên miền của project
-   để kiểm tra API trả JSON, rồi đăng nhập để kiểm tra kết nối Neon.
+3. Triển khai commit có cấu hình mới lên Production. Mở trực tiếp `/login` để
+   kiểm tra trang React và `/api/health` để kiểm tra JSON có `"status":"ok"`.
+   Gửi `POST /api/auth/login` với JSON `{}` sẽ nhận HTTP 400 vì thiếu thông tin.
+   Nếu Vercel trả 404, kiểm tra bản Production đã tạo hàm `/api/qshift` chưa.
+   Đăng nhập với tài khoản thật để kiểm tra kết nối Neon.
 
 Vercel dùng trực tiếp `backend/src/app.js`. Khi dùng database mới hoặc có migration
 mới, chạy `npm run db:init` một lần từ thư mục `backend` trên máy với đúng
