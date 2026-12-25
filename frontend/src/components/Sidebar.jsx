@@ -1,16 +1,12 @@
-import { useEffect, useState } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
 import {
   ArrowLeftOnRectangleIcon,
   BellIcon,
   ChevronRightIcon,
-  KeyIcon,
   UserCircleIcon,
-  XMarkIcon,
 } from "@heroicons/react/24/outline";
-import api from "../services/api";
 import defaultEmployeeAvatar from "../assets/default-employee-avatar.svg";
-import { getNavigation, NOTIFICATIONS_ITEM } from "./navigation";
+import { getNavigation, NOTIFICATIONS_ITEM, SETTINGS_ITEM } from "./navigation";
 
 function isItemActive(item, pathname) {
   const targetPath = item.path || item.to;
@@ -64,152 +60,6 @@ function Avatar({ user, profile, className = "" }) {
   );
 }
 
-function AdminPasswordDialog({ open, onClose }) {
-  const [form, setForm] = useState({
-    currentPassword: "",
-    password: "",
-    confirmPassword: "",
-  });
-  const [saving, setSaving] = useState(false);
-
-  useEffect(() => {
-    if (!open) return undefined;
-    const handleKeyDown = (event) => {
-      if (event.key === "Escape" && !saving) onClose();
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [onClose, open, saving]);
-
-  if (!open) return null;
-
-  const updateField = (field, value) =>
-    setForm((current) => ({ ...current, [field]: value }));
-  const close = (force = false) => {
-    if (saving && !force) return;
-    setForm({ currentPassword: "", password: "", confirmPassword: "" });
-    onClose();
-  };
-
-  const submit = async (event) => {
-    event.preventDefault();
-    if (
-      !form.currentPassword ||
-      !form.password ||
-      form.password.length < 6 ||
-      form.password !== form.confirmPassword
-    ) {
-      window.appPopup?.({
-        type: "warning",
-        title: "Kiểm tra lại mật khẩu",
-        message:
-          "Nhập mật khẩu hiện tại, mật khẩu mới từ 6 ký tự và xác nhận trùng khớp.",
-      });
-      return;
-    }
-
-    try {
-      setSaving(true);
-      await api.put("/users/me/password", {
-        currentPassword: form.currentPassword,
-        newPassword: form.password,
-      });
-      window.appPopup?.({
-        type: "success",
-        title: "Đã đổi mật khẩu",
-        message: "Mật khẩu quản trị đã được cập nhật.",
-      });
-      setForm({ currentPassword: "", password: "", confirmPassword: "" });
-      close(true);
-    } catch (error) {
-      window.appPopup?.({
-        type: "error",
-        title: "Không thể đổi mật khẩu",
-        message:
-          error.response?.data?.message ||
-          error.response?.data?.error ||
-          "Vui lòng thử lại.",
-      });
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <div
-      className="fixed inset-0 z-[10002] flex items-end justify-center bg-slate-950/40 p-4 backdrop-blur-sm sm:items-center"
-      role="presentation"
-    >
-      <form
-        onSubmit={submit}
-        className="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="password-dialog-title"
-      >
-        <div className="border-b border-slate-100 px-5 py-5">
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <p className="text-xs font-bold uppercase tracking-[0.12em] text-indigo-600">
-                Bảo mật tài khoản
-              </p>
-              <h2 id="password-dialog-title" className="mt-1 text-lg font-bold text-slate-950">
-                Đổi mật khẩu quản trị
-              </h2>
-              <p className="mt-1 text-sm leading-6 text-slate-600">
-                Dùng mật khẩu hiện tại để xác nhận thay đổi.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={close}
-              className="flex h-10 w-10 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-100 hover:text-slate-950"
-              aria-label="Đóng hộp thoại"
-            >
-              <XMarkIcon className="h-5 w-5" />
-            </button>
-          </div>
-        </div>
-        <div className="space-y-4 px-5 py-5">
-          {[
-            ["currentPassword", "Mật khẩu hiện tại", "current-password"],
-            ["password", "Mật khẩu mới", "new-password"],
-            ["confirmPassword", "Xác nhận mật khẩu mới", "new-password"],
-          ].map(([field, label, autoComplete]) => (
-            <label key={field} className="block">
-              <span className="mb-1.5 block text-sm font-semibold text-slate-700">{label}</span>
-              <input
-                type="password"
-                autoComplete={autoComplete}
-                value={form[field]}
-                onChange={(event) => updateField(field, event.target.value)}
-                className="h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-950 transition placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-4 focus:ring-indigo-100"
-              />
-            </label>
-          ))}
-        </div>
-        <div className="flex flex-col-reverse gap-2 border-t border-slate-100 bg-slate-50 p-4 sm:flex-row sm:justify-end">
-          <button
-            type="button"
-            onClick={close}
-            className="h-11 rounded-lg border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 transition hover:bg-slate-100"
-          >
-            Hủy
-          </button>
-          <button
-            type="submit"
-            disabled={saving}
-            className="inline-flex h-11 items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 text-sm font-semibold text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            <KeyIcon className="h-4 w-4" aria-hidden="true" />
-            {saving ? "Đang lưu" : "Cập nhật mật khẩu"}
-          </button>
-        </div>
-      </form>
-    </div>
-  );
-}
-
 export default function Sidebar({
   role,
   user,
@@ -219,7 +69,6 @@ export default function Sidebar({
   onLogout,
 }) {
   const location = useLocation();
-  const [passwordOpen, setPasswordOpen] = useState(false);
   const navigation = getNavigation(role, hasAvailabilityAccess);
   const displayName =
     profile?.name || user?.employee_name || user?.username || "QShift user";
@@ -277,21 +126,13 @@ export default function Sidebar({
       </nav>
 
       <div className="space-y-1 border-t border-slate-200 pt-4">
-        {isAdmin ? (
-          <button
-            type="button"
-            onClick={() => setPasswordOpen(true)}
-            className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold text-slate-600 transition hover:bg-slate-100 hover:text-slate-950"
-          >
-            <KeyIcon className="h-5 w-5" aria-hidden="true" />
-            Bảo mật tài khoản
-          </button>
-        ) : (
+        {!isAdmin && (
           <NavItem
             item={{ to: "/profile", label: "Hồ sơ cá nhân", icon: UserCircleIcon }}
             pathname={location.pathname}
           />
         )}
+        <NavItem item={SETTINGS_ITEM} pathname={location.pathname} />
         <button
           type="button"
           onClick={onLogout}
@@ -302,7 +143,6 @@ export default function Sidebar({
         </button>
       </div>
 
-      <AdminPasswordDialog open={passwordOpen} onClose={() => setPasswordOpen(false)} />
     </aside>
   );
 }

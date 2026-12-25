@@ -5,6 +5,7 @@ import {
   ChartBarSquareIcon,
   ClipboardDocumentCheckIcon,
   ClockIcon,
+  Cog6ToothIcon,
   DocumentTextIcon,
   HomeIcon,
   UserCircleIcon,
@@ -83,6 +84,12 @@ export function getMobilePrimaryNavigation(role, hasAvailabilityAccess) {
     { to: "/payroll", label: "Lương", icon: BanknotesIcon },
   ].slice(0, 4);
 }
+
+export const SETTINGS_ITEM = {
+  to: "/settings",
+  label: "Cài đặt",
+  icon: Cog6ToothIcon,
+};
 
 export const NOTIFICATIONS_ITEM = {
   to: "/notifications",
