@@ -1,4 +1,6 @@
-﻿import { useEffect, useMemo, useRef, useState } from "react";
+import Button from "../components/Button";
+import OperationalPageHeader from "../components/OperationalPageHeader";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import axios from "axios";
 import {
@@ -129,24 +131,8 @@ function DetailItem({ label, value }) {
 }
 
 function ActionButton({ children, tone = "gray", onClick }) {
-  const tones = {
-    gray: "bg-gray-950 text-white hover:bg-gray-800",
-    blue: "bg-blue-600 text-white hover:bg-blue-700",
-    green: "bg-green-600 text-white hover:bg-green-700",
-    red: "bg-red-600 text-white hover:bg-red-700",
-    purple: "bg-violet-600 text-white hover:bg-violet-700",
-    white: "border border-gray-200 bg-white text-gray-800 hover:bg-gray-50",
-  };
-
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`inline-flex min-h-9 items-center justify-center rounded-lg px-3 py-2 text-sm font-bold transition ${tones[tone]}`}
-    >
-      {children}
-    </button>
-  );
+  const variant = tone === "red" ? "danger" : ["gray", "white"].includes(tone) ? "secondary" : "primary";
+  return <Button variant={variant} onClick={onClick}>{children}</Button>;
 }
 
 export default function NotificationPage() {
@@ -488,15 +474,16 @@ export default function NotificationPage() {
           );
         }
       },
-      { rootMargin: "240px" },
+      { root: node.parentElement, rootMargin: "160px 0px" },
     );
 
     observer.observe(node);
     return () => observer.disconnect();
-  }, [filteredNotifications.length, hasMoreNotifications]);
+  }, [filteredNotifications.length, hasMoreNotifications, visibleCount]);
 
   return (
     <div className="mx-auto max-w-[1180px] space-y-5">
+      <OperationalPageHeader title="Thông báo" />
       {loading && data.length === 0 ? (
         <div className="rounded-2xl border border-gray-200 bg-white p-10 text-center shadow-sm">
           <ArrowPathIcon className="mx-auto h-8 w-8 animate-spin text-cyan-600" />
@@ -554,7 +541,7 @@ export default function NotificationPage() {
                     onClick={() => setTypeFilter(option.key)}
                     className={`shrink-0 rounded-xl px-3 py-2 text-sm font-bold transition ${
                       typeFilter === option.key
-                        ? "bg-green-600 text-white shadow-sm"
+                        ? "bg-indigo-600 text-white shadow-sm"
                         : "bg-gray-100 text-gray-600 hover:bg-green-50 hover:text-green-700"
                     }`}
                   >
@@ -610,7 +597,7 @@ export default function NotificationPage() {
                     type="button"
                     onClick={deleteSelected}
                     disabled={selectedIds.length === 0}
-                    className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-red-600 px-3 text-sm font-bold text-white transition hover:bg-red-700 sm:px-4"
+                    className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-red-700 px-3 text-sm font-bold text-white transition hover:bg-red-800 sm:px-4"
                     aria-label={`Xóa ${selectedIds.length} thông báo đã chọn`}
                     title={`Xóa đã chọn (${selectedIds.length})`}
                   >
@@ -653,260 +640,168 @@ export default function NotificationPage() {
               ))}
             </div>
           </div>
-          {filteredNotifications.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-gray-200 bg-white p-8 text-center shadow-sm">
-              <InboxIcon className="mx-auto h-9 w-9 text-gray-300" />
-              <div className="mt-3 text-sm font-black text-gray-800">
-                Không có thông báo thuộc loại này
+          <div className="qs-list space-y-3 p-1">
+            {filteredNotifications.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-gray-200 bg-white p-8 text-center shadow-sm">
+                <InboxIcon className="mx-auto h-9 w-9 text-gray-300" />
+                <div className="mt-3 text-sm font-black text-gray-800">
+                  Không có thông báo thuộc loại này
+                </div>
               </div>
-            </div>
-          ) : visibleNotifications.map((n) => {
-            const tone = notificationTone(n.type);
-            const ToneIcon = tone.icon;
-            const showAvailabilityButtons =
-              n.type === "AVAILABILITY_REQUEST" &&
-              role === "ADMIN" &&
-              (n.request_status === null ||
-                n.request_status === undefined ||
-                n.request_status === "PENDING");
-            const showAvailabilityEditButtons =
-              n.type === "AVAILABILITY_EDIT_REQUEST" &&
-              role === "ADMIN" &&
-              n.request_status === "EDIT_PENDING";
-            const showAvailabilityFillButton =
-              ["AVAILABILITY_FILL_REQUEST", "AVAILABILITY_FILL_REMINDER"].includes(n.type) &&
-              role === "EMPLOYEE" &&
-              n.requires_manual_action;
+            ) : visibleNotifications.map((n) => {
+              const tone = notificationTone(n.type);
+              const ToneIcon = tone.icon;
+              const showAvailabilityButtons =
+                n.type === "AVAILABILITY_REQUEST" &&
+                role === "ADMIN" &&
+                (n.request_status === null ||
+                  n.request_status === undefined ||
+                  n.request_status === "PENDING");
+              const showAvailabilityEditButtons =
+                n.type === "AVAILABILITY_EDIT_REQUEST" &&
+                role === "ADMIN" &&
+                n.request_status === "EDIT_PENDING";
+              const showAvailabilityFillButton =
+                ["AVAILABILITY_FILL_REQUEST", "AVAILABILITY_FILL_REMINDER"].includes(n.type) &&
+                role === "EMPLOYEE" &&
+                n.requires_manual_action;
 
-            return (
-              <article
-                key={n.notification_id}
-                onClick={(event) => {
-                  if (bulkDeleteMode) {
-                    if (event.target.closest("button, input, textarea, select, a, label")) {
+              return (
+                <article
+                  key={n.notification_id}
+                  onClick={(event) => {
+                    if (bulkDeleteMode) {
+                      if (event.target.closest("button, input, textarea, select, a, label")) {
+                        return;
+                      }
+                      if (!n.can_delete) return;
+                      toggleSelected(n.notification_id);
                       return;
                     }
-                    if (!n.can_delete) return;
-                    toggleSelected(n.notification_id);
-                    return;
-                  }
-                  if (n.requires_manual_action) {
-                    return;
-                  }
-                  markRead(n.notification_id);
-                }}
-                className={`group relative overflow-hidden rounded-2xl border p-4 shadow-sm transition-[transform,box-shadow,border-color,background-color] duration-300 ease-out hover:-translate-y-0.5 hover:shadow-md active:scale-[0.995] ${
-                  bulkDeleteMode
-                    ? selectedIds.includes(n.notification_id)
-                      ? "request-selection-enter cursor-pointer border-red-300 bg-red-50 ring-1 ring-red-100"
-                      : "cursor-pointer border-gray-200 bg-white hover:border-red-200 hover:bg-red-50/40"
-                    : n.is_read
-                      ? "border-gray-200 bg-white"
-                      : "border-green-200 bg-green-50/35 ring-1 ring-green-100"
-                }`}
-              >
-                {bulkDeleteMode && (
-                  <span className={`absolute left-4 top-4 z-10 flex h-6 w-6 items-center justify-center rounded-full border-2 transition ${
-                    n.can_delete && selectedIds.includes(n.notification_id)
-                      ? "border-red-600 bg-red-600 text-white"
-                      : n.can_delete
-                        ? "border-gray-300 bg-white text-transparent"
-                        : "border-amber-300 bg-amber-50 text-amber-700"
-                  }`}>
-                    {n.can_delete ? <CheckCircleIcon className="h-4 w-4" /> : <ClockIcon className="h-4 w-4" />}
-                  </span>
-                )}
-                {!n.is_read && (
-                  <div className="absolute right-4 top-4 h-2.5 w-2.5 rounded-full bg-green-500 transition-opacity duration-300" />
-                )}
+                    if (n.requires_manual_action) {
+                      return;
+                    }
+                    markRead(n.notification_id);
+                  }}
+                  className={`group relative overflow-hidden rounded-2xl border p-4 shadow-sm transition-[transform,box-shadow,border-color,background-color] duration-300 ease-out hover:-translate-y-0.5 hover:shadow-md active:scale-[0.995] ${
+                    bulkDeleteMode
+                      ? selectedIds.includes(n.notification_id)
+                        ? "request-selection-enter cursor-pointer border-red-300 bg-red-50 ring-1 ring-red-100"
+                        : "cursor-pointer border-gray-200 bg-white hover:border-red-200 hover:bg-red-50/40"
+                      : n.is_read
+                        ? "border-gray-200 bg-white"
+                        : "border-green-200 bg-green-50/35 ring-1 ring-green-100"
+                  }`}
+                >
+                  {bulkDeleteMode && (
+                    <span className={`absolute left-4 top-4 z-10 flex h-6 w-6 items-center justify-center rounded-full border-2 transition ${
+                      n.can_delete && selectedIds.includes(n.notification_id)
+                        ? "border-red-600 bg-red-700 text-white"
+                        : n.can_delete
+                          ? "border-gray-300 bg-white text-transparent"
+                          : "border-amber-300 bg-amber-50 text-amber-700"
+                    }`}>
+                      {n.can_delete ? <CheckCircleIcon className="h-4 w-4" /> : <ClockIcon className="h-4 w-4" />}
+                    </span>
+                  )}
+                  {!n.is_read && (
+                    <div className="absolute right-4 top-4 h-2.5 w-2.5 rounded-full bg-green-500 transition-opacity duration-300" />
+                  )}
 
-                <div className={`grid gap-3 lg:grid-cols-[auto_minmax(0,1fr)_auto] ${bulkDeleteMode ? "pl-8" : ""}`}>
-                  <div
-                    className={`flex h-11 w-11 items-center justify-center rounded-xl ${tone.className}`}
-                  >
-                    <ToneIcon className="h-5 w-5" />
-                  </div>
+                  <div className={`grid gap-3 lg:grid-cols-[auto_minmax(0,1fr)_auto] ${bulkDeleteMode ? "pl-8" : ""}`}>
+                    <div
+                      className={`flex h-11 w-11 items-center justify-center rounded-xl ${tone.className}`}
+                    >
+                      <ToneIcon className="h-5 w-5" />
+                    </div>
 
-                  <div className="min-w-0 pr-4">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span
-                        className={`inline-flex rounded-full px-2.5 py-1 text-xs font-bold ring-1 ${tone.className}`}
-                      >
-                        {tone.label}
-                      </span>
-                      <span
-                        className={`inline-flex rounded-full px-2.5 py-1 text-xs font-bold ${
-                          n.is_read
-                            ? "bg-gray-100 text-gray-500"
-                            : "bg-cyan-100 text-cyan-700"
-                        }`}
-                      >
-                        {n.is_read ? "Đã đọc" : "Chưa đọc"}
-                      </span>
-                      {n.requires_manual_action && (
-                        <span className="inline-flex rounded-full bg-amber-100 px-2.5 py-1 text-xs font-bold text-amber-800">
-                          Cần xử lý thủ công
+                    <div className="min-w-0 pr-4">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          className={`inline-flex rounded-full px-2.5 py-1 text-xs font-bold ring-1 ${tone.className}`}
+                        >
+                          {tone.label}
                         </span>
+                        <span
+                          className={`inline-flex rounded-full px-2.5 py-1 text-xs font-bold ${
+                            n.is_read
+                              ? "bg-gray-100 text-gray-500"
+                              : "bg-cyan-100 text-cyan-700"
+                          }`}
+                        >
+                          {n.is_read ? "Đã đọc" : "Chưa đọc"}
+                        </span>
+                        {n.requires_manual_action && (
+                          <span className="inline-flex rounded-full bg-amber-100 px-2.5 py-1 text-xs font-bold text-amber-800">
+                            Cần xử lý thủ công
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-2 text-sm font-semibold leading-6 text-gray-900">
+                        {n.message}
+                      </p>
+                      {n.employee_name && n.month && n.year && (
+                        <div className="mt-2 flex flex-wrap items-center gap-2 text-xs font-semibold text-gray-500">
+                          <CalendarDaysIcon className="h-4 w-4" />
+                          Tháng {n.month}/{n.year} · {n.employee_name}
+                        </div>
                       )}
                     </div>
-                    <p className="mt-2 text-sm font-semibold leading-6 text-gray-900">
-                      {n.message}
-                    </p>
-                    {n.employee_name && n.month && n.year && (
-                      <div className="mt-2 flex flex-wrap items-center gap-2 text-xs font-semibold text-gray-500">
-                        <CalendarDaysIcon className="h-4 w-4" />
-                        Tháng {n.month}/{n.year} · {n.employee_name}
-                      </div>
-                    )}
-                  </div>
 
-                  <div className="flex items-start justify-between gap-3 lg:block lg:text-right">
-                    <div className="text-xs font-semibold text-gray-500">
-                      {formatDateTime(n.created_at)}
+                    <div className="flex items-start justify-between gap-3 lg:block lg:text-right">
+                      <div className="text-xs font-semibold text-gray-500">
+                        {formatDateTime(n.created_at)}
+                      </div>
                     </div>
                   </div>
-                </div>
 
-                {showAvailabilityFillButton && (
-                    <div className="mt-4 flex justify-end">
-                      <ActionButton
-                        tone="blue"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          openAvailabilityFill(n);
-                        }}
-                      >
-                        Điền lịch rảnh
-                      </ActionButton>
+                  {showAvailabilityFillButton && (
+                      <div className="mt-4 flex justify-end">
+                        <ActionButton
+                          tone="blue"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openAvailabilityFill(n);
+                          }}
+                        >
+                          Điền lịch rảnh
+                        </ActionButton>
+                      </div>
+                    )}
+
+                  {n.type === "AVAILABILITY_EDIT_APPROVED" && role === "EMPLOYEE" && (
+                    <div className="mt-4 rounded-xl bg-green-50 p-3 text-sm font-bold text-green-700 ring-1 ring-green-100">
+                      Admin đã duyệt yêu cầu sửa lịch rảnh của bạn.
                     </div>
                   )}
 
-                {n.type === "AVAILABILITY_EDIT_APPROVED" && role === "EMPLOYEE" && (
-                  <div className="mt-4 rounded-xl bg-green-50 p-3 text-sm font-bold text-green-700 ring-1 ring-green-100">
-                    Admin đã duyệt yêu cầu sửa lịch rảnh của bạn.
-                  </div>
-                )}
-
-                {n.type === "AVAILABILITY_EDIT_REJECTED" && role === "EMPLOYEE" && (
-                  <div className="mt-4 rounded-xl bg-red-50 p-3 text-sm font-bold text-red-700 ring-1 ring-red-100">
-                    Yêu cầu sửa lịch rảnh đã bị từ chối.
-                  </div>
-                )}
-
-                {n.type === "AVAILABILITY_REQUEST" && role === "ADMIN" && (
-                  <div className="mt-4 rounded-xl bg-gray-50 p-3">
-                    {n.request_status === "APPROVED" && (
-                      <span className="inline-flex items-center gap-2 rounded-full bg-green-50 px-3 py-1 text-sm font-bold text-green-700 ring-1 ring-green-100">
-                        <CheckCircleIcon className="h-4 w-4" />
-                        Đã chấp nhận
-                      </span>
-                    )}
-                    {n.request_status === "REJECTED" && (
-                      <span className="inline-flex items-center gap-2 rounded-full bg-red-50 px-3 py-1 text-sm font-bold text-red-700 ring-1 ring-red-100">
-                        <XCircleIcon className="h-4 w-4" />
-                        Đã từ chối
-                      </span>
-                    )}
-                    {showAvailabilityButtons && (
-                      <div className="flex flex-wrap gap-2">
-                        <ActionButton
-                          tone="green"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            approve(n.ref_id);
-                          }}
-                        >
-                          Chấp nhận
-                        </ActionButton>
-                        <ActionButton
-                          tone="red"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            reject(n.ref_id);
-                          }}
-                        >
-                          Từ chối
-                        </ActionButton>
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {n.type === "AVAILABILITY_EDIT_REQUEST" && role === "ADMIN" && (
-                  <div className="mt-4 rounded-xl bg-amber-50 p-3 ring-1 ring-amber-100">
-                    <div className="mb-3 text-sm font-bold text-amber-800">
-                      {n.employee_name || "Nhân viên"} xin phép sửa lịch rảnh tháng {n.month}/{n.year}
+                  {n.type === "AVAILABILITY_EDIT_REJECTED" && role === "EMPLOYEE" && (
+                    <div className="mt-4 rounded-xl bg-red-50 p-3 text-sm font-bold text-red-700 ring-1 ring-red-100">
+                      Yêu cầu sửa lịch rảnh đã bị từ chối.
                     </div>
-                    {showAvailabilityEditButtons ? (
-                      <div className="flex flex-wrap gap-2">
-                        <button
-                          type="button"
-                          className="inline-flex min-h-9 items-center justify-center rounded-lg px-3 py-2 text-sm font-bold transition"
-                          style={{ backgroundColor: "#16a34a", color: "#ffffff" }}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            respondAvailabilityEdit(n.ref_id, "approve");
-                          }}
-                        >
-                          Duyệt sửa
-                        </button>
-                        <button
-                          type="button"
-                          className="inline-flex min-h-9 items-center justify-center rounded-lg bg-red-600 px-3 py-2 text-sm font-bold text-white transition hover:bg-red-700"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            respondAvailabilityEdit(n.ref_id, "reject");
-                          }}
-                        >
-                          Từ chối
-                        </button>
-                      </div>
-                    ) : (
-                      <span
-                        className={`inline-flex rounded-full px-2.5 py-1 text-xs font-bold ring-1 ${requestStatusLabel(n.request_status).className}`}
-                      >
-                        {requestStatusLabel(n.request_status).label}
-                      </span>
-                    )}
-                  </div>
-                )}
+                  )}
 
-                {n.type?.startsWith("SHIFT_SWAP") && (
-                  <div className="mt-4 rounded-xl border border-blue-100 bg-blue-50/50 p-3">
-                    <div className="grid gap-2 md:grid-cols-2">
-                      <DetailItem label="Người gửi" value={n.swap_requester_name} />
-                      <DetailItem label="Người nhận" value={n.swap_target_name} />
-                      <DetailItem
-                        label="Ca gửi"
-                        value={`${n.swap_requester_work_date || "-"} · ${n.swap_requester_shift_name || "-"} (${timeRange(n.swap_requester_start_time, n.swap_requester_end_time)})`}
-                      />
-                      <DetailItem
-                        label="Ca nhận"
-                        value={`${n.swap_target_work_date || "-"} · ${n.swap_target_shift_name || "-"} (${timeRange(n.swap_target_start_time, n.swap_target_end_time)})`}
-                      />
-                    </div>
-                    {n.swap_requester_note && (
-                      <div className="mt-3 rounded-lg bg-white p-3 text-sm font-medium text-gray-700 ring-1 ring-blue-100">
-                        Ghi chú: {n.swap_requester_note}
-                      </div>
-                    )}
-                    <div className="mt-3">
-                      <span
-                        className={`inline-flex rounded-full px-2.5 py-1 text-xs font-bold ring-1 ${requestStatusLabel(n.swap_status).className}`}
-                      >
-                        {requestStatusLabel(n.swap_status).label}
-                      </span>
-                    </div>
-
-                    {n.type === "SHIFT_SWAP_TARGET_REQUEST" &&
-                      role === "EMPLOYEE" &&
-                      n.swap_status === "PENDING_TARGET" && (
-                        <div className="mt-3 flex flex-wrap gap-2">
+                  {n.type === "AVAILABILITY_REQUEST" && role === "ADMIN" && (
+                    <div className="mt-4 rounded-xl bg-gray-50 p-3">
+                      {n.request_status === "APPROVED" && (
+                        <span className="inline-flex items-center gap-2 rounded-full bg-green-50 px-3 py-1 text-sm font-bold text-green-700 ring-1 ring-green-100">
+                          <CheckCircleIcon className="h-4 w-4" />
+                          Đã chấp nhận
+                        </span>
+                      )}
+                      {n.request_status === "REJECTED" && (
+                        <span className="inline-flex items-center gap-2 rounded-full bg-red-50 px-3 py-1 text-sm font-bold text-red-700 ring-1 ring-red-100">
+                          <XCircleIcon className="h-4 w-4" />
+                          Đã từ chối
+                        </span>
+                      )}
+                      {showAvailabilityButtons && (
+                        <div className="flex flex-wrap gap-2">
                           <ActionButton
                             tone="green"
                             onClick={(e) => {
                               e.stopPropagation();
-                              respondShiftSwap(n.ref_id, "accept");
+                              approve(n.ref_id);
                             }}
                           >
                             Chấp nhận
@@ -915,212 +810,306 @@ export default function NotificationPage() {
                             tone="red"
                             onClick={(e) => {
                               e.stopPropagation();
-                              respondShiftSwap(n.ref_id, "reject");
+                              reject(n.ref_id);
                             }}
                           >
                             Từ chối
                           </ActionButton>
                         </div>
                       )}
-
-                    {n.type === "SHIFT_SWAP_ADMIN_REQUEST" &&
-                      role === "ADMIN" &&
-                      n.swap_status === "PENDING_TARGET" && (
-                        <div className="mt-3 space-y-2">
-                          <textarea
-                            value={swapReasonById[n.ref_id] || ""}
-                            onClick={(e) => e.stopPropagation()}
-                            onChange={(e) =>
-                              setSwapReasonById((prev) => ({
-                                ...prev,
-                                [n.ref_id]: e.target.value,
-                              }))
-                            }
-                            rows={2}
-                            className="w-full rounded-lg border border-gray-200 bg-white p-3 text-sm font-medium outline-none transition focus:border-blue-500"
-                            placeholder="Lý do hủy..."
-                          />
-                          <ActionButton
-                            tone="red"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              adminShiftSwapAction(n.ref_id, "cancel");
-                            }}
-                          >
-                            Từ chối
-                          </ActionButton>
-                        </div>
-                      )}
-
-                    {n.type === "SHIFT_SWAP_APPROVED_ADMIN" &&
-                      role === "ADMIN" &&
-                      n.swap_status === "APPROVED" && (
-                        <div className="mt-3 space-y-2">
-                          <textarea
-                            value={swapReasonById[n.ref_id] || ""}
-                            onClick={(e) => e.stopPropagation()}
-                            onChange={(e) =>
-                              setSwapReasonById((prev) => ({
-                                ...prev,
-                                [n.ref_id]: e.target.value,
-                              }))
-                            }
-                            rows={2}
-                            className="w-full rounded-lg border border-gray-200 bg-white p-3 text-sm font-medium outline-none transition focus:border-violet-500"
-                            placeholder="Nhập lý do hoàn tác..."
-                          />
-                          <ActionButton
-                            tone="purple"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              adminShiftSwapAction(n.ref_id, "revert");
-                            }}
-                          >
-                            Hoàn tác
-                          </ActionButton>
-                        </div>
-                      )}
-                  </div>
-                )}
-
-                {n.type === "ATTENDANCE_LATE_REQUEST" && role === "ADMIN" && (
-                  <div className="mt-4 rounded-xl border border-orange-100 bg-orange-50/60 p-3">
-                    <div className="grid gap-2 md:grid-cols-2">
-                      <DetailItem label="Nhân viên" value={n.late_employee_name} />
-                      <DetailItem
-                        label="Số phút xin trễ"
-                        value={`${n.late_requested_minutes || "-"} phút`}
-                      />
-                      <DetailItem
-                        label="Ca"
-                        value={`${n.late_work_date || "-"} · ${n.late_shift_name || "-"} (${timeRange(n.late_start_time, n.late_end_time)})`}
-                      />
-                      <DetailItem
-                        label="Trạng thái"
-                        value={requestStatusLabel(n.late_request_status).label}
-                      />
                     </div>
-                    {n.late_request_reason && (
-                      <div className="mt-3 rounded-lg bg-white p-3 text-sm font-medium text-gray-700 ring-1 ring-orange-100">
-                        Lý do: {n.late_request_reason}
-                      </div>
-                    )}
-                    {n.late_request_status === "PENDING" && (
-                      <div className="mt-3 flex flex-wrap gap-2">
-                        <ActionButton
-                          tone="green"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            respondLateRequest(n.ref_id, "approve");
-                          }}
-                        >
-                          Duyệt
-                        </ActionButton>
-                        <ActionButton
-                          tone="red"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            respondLateRequest(n.ref_id, "reject");
-                          }}
-                        >
-                          Từ chối
-                        </ActionButton>
-                      </div>
-                    )}
-                  </div>
-                )}
+                  )}
 
-                {n.type === "PAYROLL_FEEDBACK" && role === "ADMIN" && (
-                  <div className="mt-4 rounded-xl border border-green-100 bg-green-50/60 p-3">
-                    <div className="flex items-start gap-2">
-                      <UserCircleIcon className="mt-0.5 h-5 w-5 shrink-0 text-green-600" />
-                      <div className="min-w-0">
-                        <p className="text-sm font-black text-gray-900">
-                          {n.payroll_employee_name || "Nhân viên"}:{" "}
-                          {n.payroll_subject}
-                        </p>
-                        <p className="mt-1 text-sm font-medium leading-6 text-gray-700">
-                          {n.payroll_content}
-                        </p>
+                  {n.type === "AVAILABILITY_EDIT_REQUEST" && role === "ADMIN" && (
+                    <div className="mt-4 rounded-xl bg-amber-50 p-3 ring-1 ring-amber-100">
+                      <div className="mb-3 text-sm font-bold text-amber-800">
+                        {n.employee_name || "Nhân viên"} xin phép sửa lịch rảnh tháng {n.month}/{n.year}
                       </div>
-                    </div>
-                    {n.payroll_status === "PENDING" ? (
-                      <div className="mt-3 space-y-2">
-                        <textarea
-                          value={replyById[n.payroll_feedback_id] || ""}
-                          onClick={(e) => e.stopPropagation()}
-                          onChange={(e) =>
-                            setReplyById((prev) => ({
-                              ...prev,
-                              [n.payroll_feedback_id]: e.target.value,
-                            }))
-                          }
-                          className="w-full rounded-lg border border-gray-200 bg-white p-3 text-sm font-medium outline-none transition focus:border-green-500"
-                          rows={3}
-                          placeholder="Nhập nội dung trả lời..."
-                        />
+                      {showAvailabilityEditButtons ? (
                         <div className="flex flex-wrap gap-2">
-                          <ActionButton
-                            tone="blue"
+                          <button
+                            type="button"
+                            className="inline-flex min-h-9 items-center justify-center rounded-lg px-3 py-2 text-sm font-bold transition"
+                            style={{ backgroundColor: "#16a34a", color: "#ffffff" }}
                             onClick={(e) => {
                               e.stopPropagation();
-                              respondPayrollFeedback(
-                                n.payroll_feedback_id,
-                                "reply",
-                              );
+                              respondAvailabilityEdit(n.ref_id, "approve");
                             }}
                           >
-                            Trả lời
+                            Duyệt sửa
+                          </button>
+                          <button
+                            type="button"
+                            className="inline-flex min-h-9 items-center justify-center rounded-lg bg-red-700 px-3 py-2 text-sm font-bold text-white transition hover:bg-red-800"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              respondAvailabilityEdit(n.ref_id, "reject");
+                            }}
+                          >
+                            Từ chối
+                          </button>
+                        </div>
+                      ) : (
+                        <span
+                          className={`inline-flex rounded-full px-2.5 py-1 text-xs font-bold ring-1 ${requestStatusLabel(n.request_status).className}`}
+                        >
+                          {requestStatusLabel(n.request_status).label}
+                        </span>
+                      )}
+                    </div>
+                  )}
+
+                  {n.type?.startsWith("SHIFT_SWAP") && (
+                    <div className="mt-4 rounded-xl border border-blue-100 bg-blue-50/50 p-3">
+                      <div className="grid gap-2 md:grid-cols-2">
+                        <DetailItem label="Người gửi" value={n.swap_requester_name} />
+                        <DetailItem label="Người nhận" value={n.swap_target_name} />
+                        <DetailItem
+                          label="Ca gửi"
+                          value={`${n.swap_requester_work_date || "-"} · ${n.swap_requester_shift_name || "-"} (${timeRange(n.swap_requester_start_time, n.swap_requester_end_time)})`}
+                        />
+                        <DetailItem
+                          label="Ca nhận"
+                          value={`${n.swap_target_work_date || "-"} · ${n.swap_target_shift_name || "-"} (${timeRange(n.swap_target_start_time, n.swap_target_end_time)})`}
+                        />
+                      </div>
+                      {n.swap_requester_note && (
+                        <div className="mt-3 rounded-lg bg-white p-3 text-sm font-medium text-gray-700 ring-1 ring-blue-100">
+                          Ghi chú: {n.swap_requester_note}
+                        </div>
+                      )}
+                      <div className="mt-3">
+                        <span
+                          className={`inline-flex rounded-full px-2.5 py-1 text-xs font-bold ring-1 ${requestStatusLabel(n.swap_status).className}`}
+                        >
+                          {requestStatusLabel(n.swap_status).label}
+                        </span>
+                      </div>
+
+                      {n.type === "SHIFT_SWAP_TARGET_REQUEST" &&
+                        role === "EMPLOYEE" &&
+                        n.swap_status === "PENDING_TARGET" && (
+                          <div className="mt-3 flex flex-wrap gap-2">
+                            <ActionButton
+                              tone="green"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                respondShiftSwap(n.ref_id, "accept");
+                              }}
+                            >
+                              Chấp nhận
+                            </ActionButton>
+                            <ActionButton
+                              tone="red"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                respondShiftSwap(n.ref_id, "reject");
+                              }}
+                            >
+                              Từ chối
+                            </ActionButton>
+                          </div>
+                        )}
+
+                      {n.type === "SHIFT_SWAP_ADMIN_REQUEST" &&
+                        role === "ADMIN" &&
+                        n.swap_status === "PENDING_TARGET" && (
+                          <div className="mt-3 space-y-2">
+                            <textarea
+                              value={swapReasonById[n.ref_id] || ""}
+                              onClick={(e) => e.stopPropagation()}
+                              onChange={(e) =>
+                                setSwapReasonById((prev) => ({
+                                  ...prev,
+                                  [n.ref_id]: e.target.value,
+                                }))
+                              }
+                              rows={2}
+                              className="w-full rounded-lg border border-gray-200 bg-white p-3 text-sm font-medium outline-none transition focus:border-blue-500"
+                              placeholder="Lý do hủy..."
+                            />
+                            <ActionButton
+                              tone="red"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                adminShiftSwapAction(n.ref_id, "cancel");
+                              }}
+                            >
+                              Từ chối
+                            </ActionButton>
+                          </div>
+                        )}
+
+                      {n.type === "SHIFT_SWAP_APPROVED_ADMIN" &&
+                        role === "ADMIN" &&
+                        n.swap_status === "APPROVED" && (
+                          <div className="mt-3 space-y-2">
+                            <textarea
+                              value={swapReasonById[n.ref_id] || ""}
+                              onClick={(e) => e.stopPropagation()}
+                              onChange={(e) =>
+                                setSwapReasonById((prev) => ({
+                                  ...prev,
+                                  [n.ref_id]: e.target.value,
+                                }))
+                              }
+                              rows={2}
+                              className="w-full rounded-lg border border-gray-200 bg-white p-3 text-sm font-medium outline-none transition focus:border-violet-500"
+                              placeholder="Nhập lý do hoàn tác..."
+                            />
+                            <ActionButton
+                              tone="purple"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                adminShiftSwapAction(n.ref_id, "revert");
+                              }}
+                            >
+                              Hoàn tác
+                            </ActionButton>
+                          </div>
+                        )}
+                    </div>
+                  )}
+
+                  {n.type === "ATTENDANCE_LATE_REQUEST" && role === "ADMIN" && (
+                    <div className="mt-4 rounded-xl border border-orange-100 bg-orange-50/60 p-3">
+                      <div className="grid gap-2 md:grid-cols-2">
+                        <DetailItem label="Nhân viên" value={n.late_employee_name} />
+                        <DetailItem
+                          label="Số phút xin trễ"
+                          value={`${n.late_requested_minutes || "-"} phút`}
+                        />
+                        <DetailItem
+                          label="Ca"
+                          value={`${n.late_work_date || "-"} · ${n.late_shift_name || "-"} (${timeRange(n.late_start_time, n.late_end_time)})`}
+                        />
+                        <DetailItem
+                          label="Trạng thái"
+                          value={requestStatusLabel(n.late_request_status).label}
+                        />
+                      </div>
+                      {n.late_request_reason && (
+                        <div className="mt-3 rounded-lg bg-white p-3 text-sm font-medium text-gray-700 ring-1 ring-orange-100">
+                          Lý do: {n.late_request_reason}
+                        </div>
+                      )}
+                      {n.late_request_status === "PENDING" && (
+                        <div className="mt-3 flex flex-wrap gap-2">
+                          <ActionButton
+                            tone="green"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              respondLateRequest(n.ref_id, "approve");
+                            }}
+                          >
+                            Duyệt
                           </ActionButton>
                           <ActionButton
                             tone="red"
                             onClick={(e) => {
                               e.stopPropagation();
-                              respondPayrollFeedback(
-                                n.payroll_feedback_id,
-                                "reject",
-                              );
+                              respondLateRequest(n.ref_id, "reject");
                             }}
                           >
                             Từ chối
                           </ActionButton>
                         </div>
-                      </div>
-                    ) : (
-                      <p className="mt-3 rounded-lg bg-white p-3 text-sm font-semibold text-gray-700 ring-1 ring-green-100">
-                        {n.payroll_status === "REJECTED"
-                          ? "Đã từ chối"
-                          : "Đã trả lời"}
-                        : {n.payroll_reply || "-"}
-                      </p>
-                    )}
-                  </div>
-                )}
+                      )}
+                    </div>
+                  )}
 
-                {n.type === "PAYROLL_FEEDBACK_RESPONSE" && (
-                  <div className="mt-4 rounded-xl border border-green-100 bg-green-50/60 p-3 text-sm text-gray-700">
-                    <p className="font-black text-gray-900">
-                      {n.payroll_subject}
-                    </p>
-                    <p className="mt-1 font-medium leading-6">
-                      {n.payroll_reply || n.message}
-                    </p>
-                  </div>
-                )}
-              </article>
-            );
-          })}
-          <div ref={loadMoreRef} className="py-2 text-center">
-            {hasMoreNotifications ? (
-              <div className="inline-flex items-center gap-2 rounded-full bg-gray-100 px-4 py-2 text-sm font-bold text-gray-500">
-                <ArrowPathIcon className="h-4 w-4 animate-spin" />
-                Đang tải thêm...
-              </div>
-            ) : (
-              <div className="text-xs font-bold uppercase tracking-wide text-gray-400">
-                Đã hiển thị tất cả thông báo
-              </div>
-            )}
+                  {n.type === "PAYROLL_FEEDBACK" && role === "ADMIN" && (
+                    <div className="mt-4 rounded-xl border border-green-100 bg-green-50/60 p-3">
+                      <div className="flex items-start gap-2">
+                        <UserCircleIcon className="mt-0.5 h-5 w-5 shrink-0 text-green-600" />
+                        <div className="min-w-0">
+                          <p className="text-sm font-black text-gray-900">
+                            {n.payroll_employee_name || "Nhân viên"}:{" "}
+                            {n.payroll_subject}
+                          </p>
+                          <p className="mt-1 text-sm font-medium leading-6 text-gray-700">
+                            {n.payroll_content}
+                          </p>
+                        </div>
+                      </div>
+                      {n.payroll_status === "PENDING" ? (
+                        <div className="mt-3 space-y-2">
+                          <textarea
+                            value={replyById[n.payroll_feedback_id] || ""}
+                            onClick={(e) => e.stopPropagation()}
+                            onChange={(e) =>
+                              setReplyById((prev) => ({
+                                ...prev,
+                                [n.payroll_feedback_id]: e.target.value,
+                              }))
+                            }
+                            className="w-full rounded-lg border border-gray-200 bg-white p-3 text-sm font-medium outline-none transition focus:border-green-500"
+                            rows={3}
+                            placeholder="Nhập nội dung trả lời..."
+                          />
+                          <div className="flex flex-wrap gap-2">
+                            <ActionButton
+                              tone="blue"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                respondPayrollFeedback(
+                                  n.payroll_feedback_id,
+                                  "reply",
+                                );
+                              }}
+                            >
+                              Trả lời
+                            </ActionButton>
+                            <ActionButton
+                              tone="red"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                respondPayrollFeedback(
+                                  n.payroll_feedback_id,
+                                  "reject",
+                                );
+                              }}
+                            >
+                              Từ chối
+                            </ActionButton>
+                          </div>
+                        </div>
+                      ) : (
+                        <p className="mt-3 rounded-lg bg-white p-3 text-sm font-semibold text-gray-700 ring-1 ring-green-100">
+                          {n.payroll_status === "REJECTED"
+                            ? "Đã từ chối"
+                            : "Đã trả lời"}
+                          : {n.payroll_reply || "-"}
+                        </p>
+                      )}
+                    </div>
+                  )}
+
+                  {n.type === "PAYROLL_FEEDBACK_RESPONSE" && (
+                    <div className="mt-4 rounded-xl border border-green-100 bg-green-50/60 p-3 text-sm text-gray-700">
+                      <p className="font-black text-gray-900">
+                        {n.payroll_subject}
+                      </p>
+                      <p className="mt-1 font-medium leading-6">
+                        {n.payroll_reply || n.message}
+                      </p>
+                    </div>
+                  )}
+                </article>
+              );
+            })}
+            <div ref={loadMoreRef} className="py-2 text-center">
+              {hasMoreNotifications ? (
+                <div className="inline-flex items-center gap-2 rounded-full bg-gray-100 px-4 py-2 text-sm font-bold text-gray-500">
+                  <ArrowPathIcon className="h-4 w-4 animate-spin" />
+                  Đang tải thêm...
+                </div>
+              ) : (
+                <div className="text-xs font-bold uppercase tracking-wide text-gray-400">
+                  Đã hiển thị tất cả thông báo
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}

@@ -1,20 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import axios from "axios";
-import {
-  Button,
-  Card,
-  Chip,
-  Dialog,
-  DialogBody,
-  DialogFooter,
-  DialogHeader,
-  Input,
-  Option,
-  Select,
-  Spinner,
-  Switch,
-  Typography,
-} from "@material-tailwind/react";
+import { Button } from "@material-tailwind/react/components/Button";
+import { Card } from "@material-tailwind/react/components/Card";
+import { Chip } from "@material-tailwind/react/components/Chip";
+import { Dialog, DialogBody, DialogFooter, DialogHeader } from "../components/Dialog";
+import { Input } from "@material-tailwind/react/components/Input";
+import { Option, Select } from "@material-tailwind/react/components/Select";
+import { Spinner } from "@material-tailwind/react/components/Spinner";
+import { Switch } from "@material-tailwind/react/components/Switch";
+import { Typography } from "@material-tailwind/react/components/Typography";
 import {
   ArrowPathIcon,
   ArrowRightOnRectangleIcon,
@@ -462,7 +456,7 @@ export default function AttendancePage() {
       return (
         <Button
           size="sm"
-          className="flex items-center justify-center gap-2 rounded-md bg-blue-600 normal-case"
+          className="flex items-center justify-center gap-2 rounded-lg bg-indigo-600 normal-case"
           disabled={isBusy}
           onClick={() => markAttendance(group.schedule_id, "check_in")}
         >
@@ -480,7 +474,7 @@ export default function AttendancePage() {
       return (
         <Button
           size="sm"
-          className="flex items-center justify-center gap-2 rounded-md bg-green-600 normal-case"
+          className="flex items-center justify-center gap-2 rounded-lg bg-indigo-600 normal-case"
           disabled={isBusy}
           onClick={() => markAttendance(group.schedule_id, "check_out")}
         >
@@ -505,20 +499,14 @@ export default function AttendancePage() {
   return (
     <div className="mx-auto max-w-[1500px] space-y-5">
       <OperationalPageHeader
-        title="Chấm công hôm nay"
-        description={new Date(`${currentDay}T00:00:00`).toLocaleDateString("vi-VN", {
-          weekday: "long",
-          day: "2-digit",
-          month: "2-digit",
-          year: "numeric",
-        })}
+        title="Chấm công"
         actions={
           <div className="flex flex-wrap gap-2">
           {isAdmin && (
             <Button
               size="sm"
               onClick={() => setSettingsModalOpen(true)}
-              className="flex items-center gap-2 rounded-md bg-blue-600 normal-case"
+              className="flex items-center gap-2 rounded-lg bg-indigo-600 normal-case"
             >
               <Cog6ToothIcon className="h-5 w-5" />
               Thiết lập
@@ -528,7 +516,7 @@ export default function AttendancePage() {
             <Button
               size="sm"
               onClick={() => setLateModalOpen(true)}
-              className="flex items-center gap-2 rounded-md bg-orange-600 normal-case"
+              className="flex items-center gap-2 rounded-lg bg-indigo-600 normal-case"
             >
               <ExclamationTriangleIcon className="h-5 w-5" />
               Xin trễ
@@ -552,7 +540,7 @@ export default function AttendancePage() {
         <Card className="overflow-hidden rounded-md border border-gray-200 bg-white shadow-sm">
           <div className="border-b border-gray-100 p-4">
             <Typography variant="h6" className="font-bold text-gray-950">
-              Danh sách ca hôm nay
+              Ca làm ngày {new Date(currentDay + "T00:00:00").toLocaleDateString("vi-VN")}
             </Typography>
             <Typography className="text-sm text-gray-500">
               Ca liền nhau sẽ được nối thành một dòng chấm công.
@@ -568,7 +556,7 @@ export default function AttendancePage() {
               Hôm nay chưa có ca làm được công bố.
             </div>
           ) : (
-            <div className="divide-y divide-gray-100">
+            <div className="qs-list divide-y divide-gray-100">
               {groups.map((group) => {
                 const chip = statusChip(group);
                 return (
@@ -680,8 +668,8 @@ export default function AttendancePage() {
         </div>
       </div>
 
-      <Dialog open={settingsModalOpen} handler={() => setSettingsModalOpen(false)} size="sm">
-        <DialogHeader className="border-b border-gray-100">
+      <Dialog data-qs-dialog="panel" open={settingsModalOpen} handler={() => setSettingsModalOpen(false)} size="sm">
+        <DialogHeader data-qs-dialog="header" className="border-b border-gray-100">
           <div className="flex w-full items-center justify-between gap-3">
             <Typography variant="h5" className="font-bold text-gray-950">
               Thiết lập chấm công
@@ -695,7 +683,7 @@ export default function AttendancePage() {
             </button>
           </div>
         </DialogHeader>
-        <DialogBody className="space-y-4">
+        <DialogBody data-qs-dialog="body" className="space-y-4">
           <div className="rounded-md border border-gray-200 p-4">
             <Switch
               label="Bắt buộc định vị GPS khi chấm công"
@@ -768,7 +756,7 @@ export default function AttendancePage() {
             Có thể để trống tọa độ nếu chỉ muốn ghi nhận vị trí GPS mà chưa giới hạn phạm vi.
           </div>
         </DialogBody>
-        <DialogFooter className="gap-2 border-t border-gray-100">
+        <DialogFooter data-qs-dialog="footer" className="gap-2 border-t border-gray-100">
           <Button
             variant="text"
             onClick={() => setSettingsModalOpen(false)}
@@ -779,15 +767,15 @@ export default function AttendancePage() {
           <Button
             onClick={saveAttendanceSettings}
             disabled={settingsLoading}
-            className="rounded-md bg-blue-600 normal-case"
+            className="rounded-lg bg-indigo-600 normal-case"
           >
             {settingsLoading ? "Đang lưu..." : "Lưu thiết lập"}
           </Button>
         </DialogFooter>
       </Dialog>
 
-      <Dialog open={lateModalOpen} handler={() => setLateModalOpen(false)} size="sm">
-        <DialogHeader className="border-b border-gray-100">
+      <Dialog data-qs-dialog="panel" open={lateModalOpen} handler={() => setLateModalOpen(false)} size="sm">
+        <DialogHeader data-qs-dialog="header" className="border-b border-gray-100">
           <div className="flex w-full items-center justify-between gap-3">
             <Typography variant="h5" className="font-bold text-gray-950">
               Xin đi trễ
@@ -801,7 +789,7 @@ export default function AttendancePage() {
             </button>
           </div>
         </DialogHeader>
-        <DialogBody className="space-y-4">
+        <DialogBody data-qs-dialog="body" className="space-y-4">
           <div>
             <div className="mb-2 text-sm font-bold text-gray-800">Ca muốn xin trễ</div>
             <div
@@ -890,7 +878,7 @@ export default function AttendancePage() {
             </div>
           )}
         </DialogBody>
-        <DialogFooter className="gap-2 border-t border-gray-100">
+        <DialogFooter data-qs-dialog="footer" className="gap-2 border-t border-gray-100">
           <Button variant="text" onClick={() => setLateModalOpen(false)} className="rounded-md normal-case text-gray-700">
             Hủy
           </Button>
@@ -901,7 +889,7 @@ export default function AttendancePage() {
               lateOptionsLoading ||
               actionLoading === "late-request"
             }
-            className="flex items-center gap-2 rounded-md bg-orange-600 normal-case"
+            className="flex items-center gap-2 rounded-lg bg-indigo-600 normal-case"
           >
             <PaperAirplaneIcon className="h-4 w-4" />
             Gửi yêu cầu

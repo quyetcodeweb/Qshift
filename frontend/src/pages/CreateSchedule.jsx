@@ -1,4 +1,6 @@
-﻿import { useCallback, useEffect, useMemo, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
+import { lazy, Suspense } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import axios from "axios";
 import {
   AdjustmentsHorizontalIcon,
@@ -14,22 +16,15 @@ import {
   UserIcon,
   XMarkIcon,
 } from "@heroicons/react/24/outline";
-import {
-  Button,
-  Card,
-  Dialog,
-  DialogBody,
-  DialogFooter,
-  DialogHeader,
-  Input,
-  Option,
-  Select,
-  Spinner,
-  Switch,
-  Typography,
-} from "@material-tailwind/react";
-import AutoScheduleModal from "../components/AutoScheduleModal";
-import AiScheduleAnalysis from "../components/AiScheduleAnalysis";
+import { Button } from "@material-tailwind/react/components/Button";
+import { Card } from "@material-tailwind/react/components/Card";
+import { Dialog, DialogBody, DialogFooter, DialogHeader } from "../components/Dialog";
+import { Input } from "@material-tailwind/react/components/Input";
+import { Option, Select } from "@material-tailwind/react/components/Select";
+import { Spinner } from "@material-tailwind/react/components/Spinner";
+import { Switch } from "@material-tailwind/react/components/Switch";
+import { Typography } from "@material-tailwind/react/components/Typography";
+
 import OperationalPageHeader from "../components/OperationalPageHeader";
 import { API_URL } from "../services/api";
 
@@ -148,17 +143,24 @@ function hasTimeOverlap(aStart, aEnd, bStart, bEnd) {
   );
 }
 
+const AutoScheduleContent = lazy(() => import("../components/AutoScheduleModal"));
+
 export default function CreateSchedule() {
   const [schedules, setSchedules] = useState([]);
   const [shifts, setShifts] = useState([]);
   const [employees, setEmployees] = useState([]);
   const [scheduleSettings, setScheduleSettings] = useState(defaultSettings);
-  const [scheduleForm, setScheduleForm] = useState(emptyScheduleForm);
+  const assignEmployee = useLocation().state?.assignEmployee;
+  const navigate = useNavigate();
+  useEffect(() => {
+    if (assignEmployee) navigate(".", { replace: true, state: null });
+  }, [assignEmployee, navigate]);
+  const [scheduleForm, setScheduleForm] = useState({ ...emptyScheduleForm, employee_id: assignEmployee || "" });
   const [shiftForm, setShiftForm] = useState(emptyShiftForm);
   const [editingSchedule, setEditingSchedule] = useState(null);
   const [editingShift, setEditingShift] = useState(null);
   const [selectedSchedule, setSelectedSchedule] = useState(null);
-  const [scheduleModalOpen, setScheduleModalOpen] = useState(false);
+  const [scheduleModalOpen, setScheduleModalOpen] = useState(Boolean(assignEmployee));
   const [shiftModalOpen, setShiftModalOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [openAutoScheduleModal, setOpenAutoScheduleModal] = useState(false);
@@ -342,6 +344,8 @@ export default function CreateSchedule() {
 
   const openCreateSchedule = () => {
     setEditingSchedule(null);
+    setScheduleEmployeePickerOpen(false);
+    setScheduleEmployeeSearch("");
     setScheduleForm(emptyScheduleForm);
     setScheduleModalOpen(true);
   };
@@ -357,6 +361,8 @@ export default function CreateSchedule() {
 
   const startInlineEditSchedule = (schedule) => {
     setEditingSchedule(schedule);
+    setScheduleEmployeePickerOpen(false);
+    setScheduleEmployeeSearch("");
     fillScheduleForm(schedule);
     setScheduleModalOpen(false);
   };
@@ -675,6 +681,7 @@ export default function CreateSchedule() {
     <div className="relative">
       <button
         type="button"
+        aria-expanded={scheduleEmployeePickerOpen}
         onClick={() => setScheduleEmployeePickerOpen((open) => !open)}
         className="flex h-10 w-full items-center justify-between rounded-md border border-gray-300 bg-white px-3 text-left text-sm font-medium text-gray-900 outline-none transition hover:border-blue-500 focus:border-blue-600"
       >
@@ -684,7 +691,7 @@ export default function CreateSchedule() {
         <UserIcon className="h-5 w-5 shrink-0 text-gray-400" />
       </button>
       {scheduleEmployeePickerOpen && (
-        <div className="absolute left-0 top-12 z-40 w-full rounded-md border border-gray-200 bg-white p-2 shadow-xl">
+        <div className="mt-2 w-full rounded-md border border-gray-200 bg-white p-2 shadow-xl">
           <div className="relative mb-2">
             <MagnifyingGlassIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
             <input
@@ -740,8 +747,7 @@ export default function CreateSchedule() {
   return (
     <div className="mx-auto max-w-[1500px] space-y-5">
       <OperationalPageHeader
-        title="Tạo lịch làm"
-        description="Điều phối lịch thủ công, danh mục ca và tự động xếp lịch trong một màn hình."
+        title="Xếp lịch"
         actions={
           <div className="flex flex-wrap gap-2">
           <Button
@@ -763,10 +769,9 @@ export default function CreateSchedule() {
         }
       />
 
-      <AiScheduleAnalysis month={viewMonth} year={viewYear} />
 
       <div className="grid gap-5 xl:grid-cols-[minmax(0,2fr)_minmax(320px,1fr)]">
-        <Card className="overflow-hidden rounded-md border border-gray-200 bg-white shadow-sm">
+        <Card className="min-w-0 rounded-md border border-gray-200 bg-white shadow-sm">
           <div className="flex flex-col gap-4 border-b border-gray-100 p-4 lg:flex-row lg:items-center lg:justify-between">
             <div>
               <Typography variant="h6" className="font-bold text-gray-950">
@@ -776,13 +781,9 @@ export default function CreateSchedule() {
                 {filteredSchedules.length} ca trong bộ lọc hiện tại
               </Typography>
             </div>
-            <Button
-              onClick={openCreateSchedule}
-              className="flex h-10 w-10 items-center justify-center rounded-md bg-gray-950 p-0"
-              aria-label="Thêm ca làm thủ công"
-            >
-              <PlusIcon className="text-green-500 h-5 w-5" />
-            </Button>
+            <button type="button" className="qs-add" onClick={openCreateSchedule} aria-label="Thêm ca làm thủ công" title="Thêm ca làm thủ công">
+              <PlusIcon className="h-5 w-5" strokeWidth={2.4} />
+            </button>
           </div>
 
           <div className="space-y-3 border-b border-gray-100 p-4">
@@ -834,8 +835,8 @@ export default function CreateSchedule() {
                   </span>
                 </button>
                 {dateRangeOpen && (
-                  <div className="absolute left-0 top-12 z-30 w-full min-w-[280px] rounded-md border border-gray-200 bg-white p-3 shadow-xl lg:min-w-[580px]">
-                    <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="absolute left-0 top-12 z-30 w-full qs-menu rounded-md border border-gray-200 bg-white p-3 shadow-xl md:min-w-[500px]">
+                    <div className="grid gap-3 md:grid-cols-2">
                       <Input
                         type="date"
                         label="Bắt đầu"
@@ -884,7 +885,7 @@ export default function CreateSchedule() {
                       <Button
                         size="sm"
                         onClick={() => setDateRangeOpen(false)}
-                        className="rounded-md bg-green-600 normal-case text-white"
+                        className="rounded-lg bg-indigo-600 normal-case text-white"
                       >
                         Xong
                       </Button>
@@ -935,7 +936,7 @@ export default function CreateSchedule() {
                       size="sm"
                       disabled={selectedSchedules.length === 0}
                       onClick={() => deleteSchedulesBulk(selectedSchedules, "các ca đã chọn")}
-                      className="flex items-center gap-2 rounded-lg !bg-red-600 normal-case !text-white shadow-none hover:!bg-red-700"
+                      className="flex items-center gap-2 rounded-lg !bg-red-700 normal-case !text-white shadow-none hover:!bg-red-800"
                     >
                       <TrashIcon className="h-4 w-4" />
                       Xóa đã chọn
@@ -965,7 +966,7 @@ export default function CreateSchedule() {
             </div>
           </div>
 
-          <div className="divide-y divide-gray-100">
+          <div className="qs-list divide-y divide-gray-100">
             {loading ? (
               <div className="flex h-64 items-center justify-center">
                 <Spinner className="h-8 w-8 text-blue-600" />
@@ -990,7 +991,7 @@ export default function CreateSchedule() {
                   {bulkDeleteMode && (
                     <span className={`flex h-10 w-10 shrink-0 items-center justify-center self-center rounded-md border transition ${
                       selectedScheduleIdSet.has(Number(schedule.schedule_id))
-                        ? "border-red-500 bg-red-500 text-white"
+                        ? "border-red-500 bg-red-700 text-white"
                         : "border-gray-200 bg-white text-transparent"
                     }`}>
                       <CheckCircleIcon className="h-5 w-5" />
@@ -1090,16 +1091,12 @@ export default function CreateSchedule() {
                 {shifts.length} ca đang tồn tại
               </Typography>
             </div>
-            <Button
-              onClick={openCreateShift}
-              className="flex h-10 w-10 items-center justify-center rounded-md bg-gray-950 p-0"
-              aria-label="Thêm ca"
-            >
-              <PlusIcon className="text-green-500 h-5 w-5" />
-            </Button>
+            <button type="button" className="qs-add" onClick={openCreateShift} aria-label="Thêm ca" title="Thêm ca">
+              <PlusIcon className="h-5 w-5" strokeWidth={2.4} />
+            </button>
           </div>
 
-          <div className="max-h-[calc(100vh-220px)] space-y-3 overflow-y-auto pr-1">
+          <div className="qs-list space-y-3 overflow-y-auto pr-1">
             {shifts.map((shift) => (
               <div
                 key={shift.shift_id}
@@ -1152,13 +1149,13 @@ export default function CreateSchedule() {
         </Card>
       </div>
 
-      {selectedSchedule && (
-        <Dialog
-          open={Boolean(selectedSchedule)}
-          handler={closeSelectedSchedule}
-          size="md"
-        >
-          <DialogHeader className="border-b border-gray-100">
+      <Dialog data-qs-dialog="panel"
+        open={Boolean(selectedSchedule)}
+        handler={closeSelectedSchedule}
+        size="md" data-qs-form=""
+      >
+        {selectedSchedule && <>
+          <DialogHeader data-qs-dialog="header" className="border-b border-gray-100">
             <div className="flex w-full items-center justify-between gap-3">
               <div>
                 <Typography variant="h5" className="font-bold text-gray-950">
@@ -1178,7 +1175,7 @@ export default function CreateSchedule() {
             </div>
           </DialogHeader>
           {isEditingSelected ? (
-            <DialogBody className="space-y-4">
+            <DialogBody data-qs-dialog="body" className="space-y-4">
               {employeePicker}
               <Select
                 label="Ca làm"
@@ -1220,7 +1217,7 @@ export default function CreateSchedule() {
               </Select>
             </DialogBody>
           ) : (
-            <DialogBody className="space-y-3">
+            <DialogBody data-qs-dialog="body" className="space-y-3">
               {[
                 ["Nhân viên", selectedSchedule.employee_name || "-"],
                 ["Giờ vào ca", formatTime(selectedSchedule.start_time)],
@@ -1239,7 +1236,7 @@ export default function CreateSchedule() {
             </DialogBody>
           )}
           {isEditingSelected ? (
-            <DialogFooter className="gap-2 border-t border-gray-100">
+            <DialogFooter data-qs-dialog="footer" className="gap-2 border-t border-gray-100">
               <Button
                 variant="text"
                 onClick={() => setEditingSchedule(null)}
@@ -1249,13 +1246,13 @@ export default function CreateSchedule() {
               </Button>
               <Button
                 onClick={saveSchedule}
-                className="rounded-md bg-green-500 normal-case"
+                className="rounded-lg bg-indigo-600 normal-case"
               >
                 Lưu thay đổi
               </Button>
             </DialogFooter>
           ) : (
-            <DialogFooter className="gap-2 border-t border-gray-100">
+            <DialogFooter data-qs-dialog="footer" className="gap-2 border-t border-gray-100">
               <Button
                 variant="outlined"
                 onClick={() => startInlineEditSchedule(selectedSchedule)}
@@ -1274,18 +1271,21 @@ export default function CreateSchedule() {
               </Button>
             </DialogFooter>
           )}
-        </Dialog>
-      )}
+        </>}
+      </Dialog>
 
-      <Dialog
+      <Dialog data-qs-dialog="panel"
         open={scheduleModalOpen}
         handler={() => setScheduleModalOpen(false)}
-        size="md"
+        size="md" data-qs-form=""
       >
-        <DialogHeader className="border-b border-gray-100">
+        <DialogHeader data-qs-dialog="header" className="border-b border-gray-100">
           {editingSchedule ? "Sửa ca làm" : "Thêm ca làm thủ công"}
+          <button type="button" className="ml-auto rounded-lg p-2 text-slate-500 hover:bg-slate-100" aria-label="Đóng" onClick={() => setScheduleModalOpen(false)}>
+            <XMarkIcon className="h-5 w-5" />
+          </button>
         </DialogHeader>
-        <DialogBody className="space-y-4">
+        <DialogBody data-qs-dialog="body" className="space-y-4">
           {employeePicker}
           <Select
             label="Ca làm"
@@ -1323,7 +1323,7 @@ export default function CreateSchedule() {
             <Option value="DRAFT">Chưa công bố</Option>
           </Select>
         </DialogBody>
-        <DialogFooter className="gap-2 border-t border-gray-100">
+        <DialogFooter data-qs-dialog="footer" className="gap-2 border-t border-gray-100">
           <Button
             variant="text"
             onClick={() => setScheduleModalOpen(false)}
@@ -1333,22 +1333,25 @@ export default function CreateSchedule() {
           </Button>
           <Button
             onClick={saveSchedule}
-            className="rounded-md bg-green-500 normal-case"
+            className="rounded-lg bg-indigo-600 normal-case"
           >
             Lưu ca làm
           </Button>
         </DialogFooter>
       </Dialog>
 
-      <Dialog
+      <Dialog data-qs-dialog="panel"
         open={shiftModalOpen}
         handler={() => setShiftModalOpen(false)}
-        size="md"
+        size="md" data-qs-form=""
       >
-        <DialogHeader className="border-b border-gray-100">
+        <DialogHeader data-qs-dialog="header" className="border-b border-gray-100">
           {editingShift ? "Sửa loại ca" : "Thêm loại ca"}
+          <button type="button" className="ml-auto rounded-lg p-2 text-slate-500 hover:bg-slate-100" aria-label="Đóng" onClick={() => setShiftModalOpen(false)}>
+            <XMarkIcon className="h-5 w-5" />
+          </button>
         </DialogHeader>
-        <DialogBody className="space-y-4">
+        <DialogBody data-qs-dialog="body" className="space-y-4">
           <Input
             label="Tên ca"
             value={shiftForm.shift_name}
@@ -1417,7 +1420,7 @@ export default function CreateSchedule() {
             </div>
           </div>
         </DialogBody>
-        <DialogFooter className="gap-2 border-t border-gray-100">
+        <DialogFooter data-qs-dialog="footer" className="gap-2 border-t border-gray-100">
           <Button
             variant="text"
             onClick={() => setShiftModalOpen(false)}
@@ -1427,22 +1430,25 @@ export default function CreateSchedule() {
           </Button>
           <Button
             onClick={saveShift}
-            className="rounded-md bg-green-300 normal-case"
+            className="rounded-md bg-indigo-600 normal-case"
           >
             Lưu loại ca
           </Button>
         </DialogFooter>
       </Dialog>
 
-      <Dialog
+      <Dialog data-qs-dialog="panel"
         open={settingsOpen}
         handler={() => setSettingsOpen(false)}
         size="lg"
       >
-        <DialogHeader className="border-b border-gray-100">
+        <DialogHeader data-qs-dialog="header" className="border-b border-gray-100">
           Cài đặt xếp lịch
+          <button type="button" className="ml-auto rounded-lg p-2 text-slate-500 hover:bg-slate-100" aria-label="Đóng" onClick={() => setSettingsOpen(false)}>
+            <XMarkIcon className="h-5 w-5" />
+          </button>
         </DialogHeader>
-        <DialogBody className="space-y-3">
+        <DialogBody data-qs-dialog="body" className="space-y-3">
           {settingRows.map((item) => (
             <div
               key={item.key}
@@ -1481,7 +1487,7 @@ export default function CreateSchedule() {
             </div>
           ))}
         </DialogBody>
-        <DialogFooter className="gap-2 border-t border-gray-100">
+        <DialogFooter data-qs-dialog="footer" className="gap-2 border-t border-gray-100">
           <Button
             variant="text"
             onClick={() => setSettingsOpen(false)}
@@ -1491,28 +1497,42 @@ export default function CreateSchedule() {
           </Button>
           <Button
             onClick={saveSettings}
-            className="rounded-md bg-green-500 normal-case"
+            className="rounded-lg bg-indigo-600 normal-case"
           >
             Lưu cài đặt
           </Button>
         </DialogFooter>
       </Dialog>
 
-      <AutoScheduleModal
+      <Dialog
+        data-qs-dialog="panel"
         open={openAutoScheduleModal}
-        onClose={() => setOpenAutoScheduleModal(false)}
-        scheduleSettings={scheduleSettings}
-        onGenerate={(result) => {
-          if (result?.month && result?.year) {
-            setViewMonth(String(result.month));
-            setViewYear(String(result.year));
-            fetchSchedules(String(result.month), String(result.year));
-          } else {
-            fetchSchedules();
-          }
-          setOpenAutoScheduleModal(false);
-        }}
-      />
+        handler={() => setOpenAutoScheduleModal(false)}
+        size="lg"
+        dismiss={{ outsidePress: false }}
+        className="w-[min(96vw,1180px)] overflow-hidden rounded-2xl"
+      >
+        <Suspense fallback={
+          <p role="status" className="grid h-[88vh] place-items-center text-sm text-slate-500">
+            Đang tải biểu mẫu xếp lịch…
+          </p>
+        }>
+          <AutoScheduleContent
+            onClose={() => setOpenAutoScheduleModal(false)}
+            scheduleSettings={scheduleSettings}
+            onGenerate={(result) => {
+              if (result?.month && result?.year) {
+                setViewMonth(String(result.month));
+                setViewYear(String(result.year));
+                fetchSchedules(String(result.month), String(result.year));
+              } else {
+                fetchSchedules();
+              }
+              setOpenAutoScheduleModal(false);
+            }}
+          />
+        </Suspense>
+      </Dialog>
     </div>
   );
 }

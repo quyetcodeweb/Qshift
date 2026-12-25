@@ -1,4 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { AnimatePresence } from "motion/react";
+import { PopupOverlay, PopupPanel } from "../components/Popup";
+import { isActiveEmployee } from "../utils/operations";
+import OperationalPageHeader from "../components/OperationalPageHeader";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import axios from "axios";
 import {
   AdjustmentsHorizontalIcon,
@@ -15,15 +19,12 @@ import {
   UserMinusIcon,
   XMarkIcon,
 } from "@heroicons/react/24/outline";
-import {
-  Button,
-  Card,
-  Checkbox,
-  Option,
-  Select,
-  Spinner,
-  Typography,
-} from "@material-tailwind/react";
+import { Button } from "@material-tailwind/react/components/Button";
+import { Card } from "@material-tailwind/react/components/Card";
+import { Checkbox } from "@material-tailwind/react/components/Checkbox";
+import { Option, Select } from "@material-tailwind/react/components/Select";
+import { Spinner } from "@material-tailwind/react/components/Spinner";
+import { Typography } from "@material-tailwind/react/components/Typography";
 import { API_URL } from "../services/api";
 
 const today = new Date();
@@ -97,10 +98,6 @@ function normalizeText(value) {
     .toLowerCase();
 }
 
-function isActiveEmployee(employee) {
-  const status = normalizeText(employee.status);
-  return !status || status.includes("dang") || status.includes("active");
-}
 
 function hasAttendanceTime(value) {
   const text = String(value || "").trim();
@@ -456,14 +453,14 @@ function LineChart({ data, visibleSeries }) {
 
   if (data.length === 0) {
     return (
-      <div className="flex h-28 items-center justify-center rounded-md border border-dashed border-gray-200 bg-gray-50 px-2 text-center text-[11px] font-medium text-gray-500 sm:h-64 sm:text-sm">
+      <div className="flex h-28 items-center justify-center rounded-md border border-dashed border-gray-200 bg-gray-50 px-2 text-center text-sm font-medium text-gray-500 sm:h-64 sm:text-sm">
         Chưa có dữ liệu để vẽ biểu đồ
       </div>
     );
   }
 
   return (
-    <div className="overflow-x-auto">
+    <div className="qs-list">
       <svg
         viewBox={`0 0 ${width} ${height}`}
         className="h-[120px] min-w-[340px] w-full sm:h-[260px] sm:min-w-[620px]"
@@ -633,53 +630,56 @@ function DonutChart({ data }) {
 }
 
 function DashboardErrorPopup({ message, onClose, onRetry }) {
-  if (!message) return null;
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-end justify-center bg-slate-950/35 p-4 backdrop-blur-sm sm:items-center">
-      <div className="w-full max-w-md overflow-hidden rounded-lg border border-slate-200 bg-white shadow-2xl shadow-slate-950/20">
-        <div className="flex items-start gap-4 p-5">
-          <div className="relative flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-indigo-50">
-            <div className="absolute h-12 w-12 rounded-full border border-indigo-100" />
-            <div className="h-8 w-8 animate-spin rounded-full border-2 border-indigo-600 border-t-transparent" />
-          </div>
-          <div className="min-w-0 flex-1">
-            <Typography className="text-base font-bold text-slate-950">
-              Đang gặp sự cố kết nối!!
-            </Typography>
-            <Typography className="mt-1 text-sm font-medium leading-6 text-slate-600">
-              {message}
-            </Typography>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Đóng thông báo"
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
-          >
-            <XMarkIcon className="h-5 w-5" />
-          </button>
-        </div>
-        <div className="flex flex-col-reverse gap-2 border-t border-slate-100 bg-slate-50 p-4 sm:flex-row sm:justify-end">
-          <Button
-            variant="outlined"
-            size="sm"
-            onClick={onClose}
-            className="rounded-md border-slate-300 normal-case text-slate-700"
-          >
-            Đóng
-          </Button>
-          <Button
-            size="sm"
-            onClick={onRetry}
-            className="flex items-center justify-center gap-2 rounded-md bg-slate-950 normal-case shadow-none hover:shadow-none"
-          >
-            <ArrowPathIcon className="h-4 w-4" />
-            Thử lại
-          </Button>
-        </div>
-      </div>
-    </div>
+    <AnimatePresence>
+      {message && (
+        <PopupOverlay className="qs-overlay fixed inset-0 z-[60] flex items-end justify-center bg-slate-950/35 p-4 backdrop-blur-sm sm:items-center">
+          <PopupPanel className="w-full max-w-md overflow-hidden rounded-lg border border-slate-200 bg-white shadow-2xl shadow-slate-950/20">
+            <div className="flex items-start gap-4 p-5">
+              <div className="relative flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-indigo-50">
+                <div className="absolute h-12 w-12 rounded-full border border-indigo-100" />
+                <div className="h-8 w-8 animate-spin rounded-full border-2 border-indigo-600 border-t-transparent" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <Typography className="text-base font-bold text-slate-950">
+                  Đang gặp sự cố kết nối!!
+                </Typography>
+                <Typography className="mt-1 text-sm font-medium leading-6 text-slate-600">
+                  {message}
+                </Typography>
+              </div>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Đóng thông báo"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+              >
+                <XMarkIcon className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="flex flex-col-reverse gap-2 border-t border-slate-100 bg-slate-50 p-4 sm:flex-row sm:justify-end">
+              <Button
+                variant="outlined"
+                size="sm"
+                onClick={onClose}
+                className="rounded-md border-slate-300 normal-case text-slate-700"
+              >
+                Đóng
+              </Button>
+              <Button
+                size="sm"
+                onClick={onRetry}
+                className="flex items-center justify-center gap-2 rounded-md bg-slate-950 normal-case shadow-none hover:shadow-none"
+              >
+                <ArrowPathIcon className="h-4 w-4" />
+                Thử lại
+              </Button>
+            </div>
+          </PopupPanel>
+        </PopupOverlay>
+      )}
+    </AnimatePresence>
   );
 }
 
@@ -719,6 +719,16 @@ export default function Dashboard() {
     return {};
   }, [customRange, dateMode, month]);
 
+  const pendingAttendance = useRef(null);
+  const loadToday = useCallback(() => {
+    if (!pendingAttendance.current) {
+      pendingAttendance.current = axios.get(`${API_URL}/attendance/today`, {
+        headers: authHeaders(),
+      }).finally(() => { pendingAttendance.current = null; });
+    }
+    return pendingAttendance.current;
+  }, []);
+
   const fetchDashboard = useCallback(async () => {
     try {
       setLoading(true);
@@ -738,7 +748,7 @@ export default function Dashboard() {
           headers,
         }),
         axios.get(`${API_URL}/employees`, { headers }),
-        axios.get(`${API_URL}/attendance/today`, { headers }),
+        loadToday(),
         axios.get(`${API_URL}/attendance/history`, {
           params: attendanceParams,
           headers,
@@ -792,18 +802,16 @@ export default function Dashboard() {
     } finally {
       setLoading(false);
     }
-  }, [dateParams, selectedEmployee]);
+  }, [dateParams, selectedEmployee, loadToday]);
 
   const fetchTodayAttendance = useCallback(async () => {
     try {
-      const res = await axios.get(`${API_URL}/attendance/today`, {
-        headers: authHeaders(),
-      });
+      const res = await loadToday();
       setTodayAttendance(res.data || []);
     } catch (err) {
       console.error("[Dashboard] today attendance:", err);
     }
-  }, []);
+  }, [loadToday]);
 
   useEffect(() => {
     fetchDashboard();
@@ -1078,24 +1086,8 @@ export default function Dashboard() {
 
   return (
     <div className="mx-auto max-w-[1500px] space-y-6 pb-8">
-      <section className="flex flex-col gap-4 border-b border-slate-200 pb-5 lg:flex-row lg:items-end lg:justify-between">
-        <div className="min-w-0">
-          <p className="text-sm font-medium text-slate-500">{dashboardDateLabel}</p>
-          <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl">
-            Bảng điều khiển
-          </h1>
-          <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm font-medium text-slate-600" aria-live="polite">
-            {loading ? (
-              <span className="inline-flex items-center gap-2"><span className="h-2 w-2 animate-pulse rounded-full bg-indigo-500" />Đang đồng bộ dữ liệu</span>
-            ) : totals.todayMissing > 0 ? (
-              <span className="inline-flex items-center gap-2 text-amber-800"><span className="h-2 w-2 rounded-full bg-amber-500" />{formatNumber(totals.todayMissing)} ca chưa chấm công</span>
-            ) : (
-              <span className="inline-flex items-center gap-2 text-emerald-800"><span className="h-2 w-2 rounded-full bg-emerald-500" />Chấm công hôm nay đang ổn định</span>
-            )}
-            <span>{formatNumber(totals.workingEmployees)} nhân viên đang trong ca</span>
-          </div>
-        </div>
-        <div className="flex flex-wrap gap-2">
+      <OperationalPageHeader title="Tổng quan" actions={
+          <div className="flex flex-wrap gap-2">
             <Button
               variant="outlined"
               size="sm"
@@ -1122,6 +1114,19 @@ export default function Dashboard() {
               <span>{loading ? "Đang cập nhật" : "Làm mới"}</span>
             </Button>
         </div>
+      } />
+      <section className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3">
+          <p className="text-sm font-medium text-slate-500">{dashboardDateLabel}</p>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm font-medium text-slate-600" aria-live="polite">
+            {loading ? (
+              <span className="inline-flex items-center gap-2"><span className="h-2 w-2 animate-pulse rounded-full bg-indigo-500" />Đang đồng bộ dữ liệu</span>
+            ) : totals.todayMissing > 0 ? (
+              <span className="inline-flex items-center gap-2 text-amber-800"><span className="h-2 w-2 rounded-full bg-amber-500" />{formatNumber(totals.todayMissing)} ca chưa chấm công</span>
+            ) : (
+              <span className="inline-flex items-center gap-2 text-emerald-800"><span className="h-2 w-2 rounded-full bg-emerald-500" />Chấm công hôm nay đang ổn định</span>
+            )}
+            <span>{formatNumber(totals.workingEmployees)} nhân viên đang trong ca</span>
+          </div>
       </section>
 
       <DashboardErrorPopup
@@ -1162,8 +1167,8 @@ export default function Dashboard() {
         })}
       </section>
 
-      <div className="grid gap-1.5 sm:gap-5 xl:grid-cols-[minmax(0,1fr)_360px]">
-        <Card className="rounded-md border border-gray-200 bg-white p-2 shadow-sm sm:p-5">
+      <div className="grid min-w-0 grid-cols-1 gap-4 2xl:grid-cols-[minmax(0,1fr)_340px]">
+        <Card className="min-w-0 rounded-xl border border-gray-200 bg-white p-4 sm:p-5">
           <div>
             <Typography
               variant="h6"
@@ -1171,17 +1176,17 @@ export default function Dashboard() {
             >
               Năng suất nhân viên
             </Typography>
-            <Typography className="mt-0.5 text-[10px] text-gray-500 sm:text-xs">
+            <Typography className="mt-0.5 text-xs text-gray-500 sm:text-xs">
               Chạm vào từng chỉ số để bật hoặc tắt đường trên biểu đồ.
             </Typography>
           </div>
 
-          <div className="mt-1.5 grid gap-1 sm:mt-4 sm:grid-cols-2 sm:gap-3 lg:grid-cols-[190px_150px_190px_190px] lg:gap-x-7">
+          <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 [&>*]:min-w-0">
             <div className="relative">
               <button
                 type="button"
                 onClick={() => setEmployeePickerOpen((open) => !open)}
-                className="flex h-7 w-full items-center justify-between rounded-md border border-gray-300 bg-white px-2 text-left text-[11px] font-medium text-gray-900 outline-none transition hover:border-blue-500 focus:border-blue-600 sm:h-10 sm:px-3 sm:text-sm"
+                className="flex h-11 w-full items-center justify-between rounded-md border border-gray-300 bg-white px-2 text-left text-sm font-medium text-gray-900 outline-none transition hover:border-blue-500 focus:border-blue-600 sm:h-10 sm:px-3 sm:text-sm"
               >
                 <span className="min-w-0 flex-1 truncate">
                   {selectedEmployeeLabel}
@@ -1260,7 +1265,7 @@ export default function Dashboard() {
                 type="month"
                 value={month}
                 onChange={(event) => setMonth(event.target.value)}
-                className="h-7 rounded-md border border-gray-300 px-2 text-[11px] font-medium text-gray-800 outline-none focus:border-blue-600 sm:h-10 sm:px-3 sm:text-sm lg:ml-8"
+                className="h-11 min-w-0 rounded-lg border border-gray-300 px-2 text-sm font-medium text-gray-800 outline-none focus:border-blue-600 sm:h-10 sm:px-3 sm:text-sm"
               />
             )}
             {dateMode === "custom" && (
@@ -1274,7 +1279,7 @@ export default function Dashboard() {
                       startDate: event.target.value,
                     }))
                   }
-                  className="h-7 rounded-md border border-gray-300 px-2 text-[11px] font-medium text-gray-800 outline-none focus:border-blue-600 sm:h-10 sm:px-3 sm:text-sm lg:ml-8"
+                  className="h-11 min-w-0 rounded-lg border border-gray-300 px-2 text-sm font-medium text-gray-800 outline-none focus:border-blue-600 sm:h-10 sm:px-3 sm:text-sm"
                 />
                 <input
                   type="date"
@@ -1285,13 +1290,13 @@ export default function Dashboard() {
                       endDate: event.target.value,
                     }))
                   }
-                  className="h-7 rounded-md border border-gray-300 px-2 text-[11px] font-medium text-gray-800 outline-none focus:border-blue-600 sm:h-10 sm:px-3 sm:text-sm"
+                  className="h-11 min-w-0 rounded-lg border border-gray-300 px-2 text-sm font-medium text-gray-800 outline-none focus:border-blue-600 sm:h-10 sm:px-3 sm:text-sm"
                 />
               </>
             )}
           </div>
 
-          <div className="mt-1.5 flex flex-wrap gap-1 text-[9px] font-semibold text-gray-600 sm:mt-4 sm:gap-2 sm:text-xs">
+          <div className="mt-1.5 flex flex-wrap gap-1 text-xs font-semibold text-gray-600 sm:mt-4 sm:gap-2 sm:text-xs">
             <span className="rounded-md bg-gray-100 px-1 py-0.5 sm:px-3 sm:py-2">
               {selectedEmployeeLabel}
             </span>
@@ -1350,7 +1355,7 @@ export default function Dashboard() {
             )}
           </div>
 
-          <div className="mt-1 flex flex-wrap gap-x-1.5 gap-y-0.5 text-[9px] font-semibold text-gray-500 sm:mt-3 sm:gap-4 sm:text-xs">
+          <div className="mt-1 flex flex-wrap gap-x-1.5 gap-y-0.5 text-xs font-semibold text-gray-500 sm:mt-3 sm:gap-4 sm:text-xs">
             <span className={`flex items-center gap-2 ${visibleSeries.has("shifts") ? "" : "opacity-35"}`}>
               <span className="h-2.5 w-2.5 rounded-full bg-blue-600" />
               Tổng ca
@@ -1374,7 +1379,7 @@ export default function Dashboard() {
           </div>
         </Card>
 
-        <Card className="rounded-md border border-gray-200 bg-white p-2 shadow-sm sm:p-5">
+        <Card className="min-w-0 rounded-xl border border-gray-200 bg-white p-4 sm:p-5">
           <div className="flex items-center justify-between">
             <div>
               <Typography
@@ -1383,13 +1388,13 @@ export default function Dashboard() {
               >
                 Ranking siêng năng
               </Typography>
-              <Typography className="text-[10px] text-gray-500 sm:text-sm">
+              <Typography className="text-xs text-gray-500 sm:text-sm">
                 Nhiều ca, nhiều giờ, ít trễ.
               </Typography>
             </div>
             <TrophyIcon className="h-3.5 w-3.5 text-amber-500 sm:h-6 sm:w-6" />
           </div>
-          <div className="mt-1.5 space-y-1 sm:mt-5 sm:space-y-3">
+          <div className="qs-list mt-1.5 space-y-1 sm:mt-5 sm:space-y-3">
             {ranking.length === 0 ? (
               <div className="rounded-md border border-dashed border-gray-200 bg-gray-50 p-6 text-center text-sm font-medium text-gray-500">
                 Chưa có dữ liệu xếp hạng
@@ -1400,14 +1405,14 @@ export default function Dashboard() {
                   key={employee.employee_id}
                   className="flex items-center gap-1 rounded-md border border-gray-100 bg-gray-50 px-1.5 py-1 sm:gap-3 sm:px-3 sm:py-3"
                 >
-                  <div className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-white text-[10px] font-bold text-gray-900 shadow-sm sm:h-9 sm:w-9 sm:text-sm">
+                  <div className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-white text-xs font-bold text-gray-900 shadow-sm sm:h-9 sm:w-9 sm:text-sm">
                     {index + 1}
                   </div>
                   <div className="min-w-0 flex-1">
-                    <div className="truncate text-[10px] font-bold text-gray-950 sm:text-sm">
+                    <div className="truncate text-xs font-bold text-gray-950 sm:text-sm">
                       {employee.name}
                     </div>
-                    <div className="truncate text-[9px] font-medium text-gray-500 sm:mt-1 sm:text-xs">
+                    <div className="truncate text-xs font-medium text-gray-500 sm:mt-1 sm:text-xs">
                       {formatNumber(employee.total_shifts)} ca ·{" "}
                       {formatNumber(employee.total_hours, 1)}h ·{" "}
                       {formatNumber(employee.late)} trễ ·{" "}
@@ -1436,7 +1441,7 @@ export default function Dashboard() {
               <CakeIcon className="h-6 w-6" />
             </div>
           </div>
-          <div className="mt-5 space-y-3">
+          <div className="qs-list mt-5 space-y-3">
             {birthdays.length === 0 ? (
               <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-6 text-center text-[0px] font-medium text-slate-500">
                 <CakeIcon className="mx-auto mb-3 h-8 w-8 text-slate-300" />
@@ -1488,77 +1493,79 @@ export default function Dashboard() {
         </Card>
       </div>
 
-      {cardModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-gray-950/40 p-0 backdrop-blur-sm sm:items-center sm:p-4">
-          <Card className="max-h-[90vh] w-full overflow-y-auto rounded-t-md border border-gray-200 bg-white p-5 shadow-xl sm:max-w-2xl sm:rounded-md">
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <Typography variant="h5" className="font-bold text-gray-950">
-                  Chọn 4 thẻ thông tin
-                </Typography>
-                <Typography className="mt-1 text-sm text-gray-500">
-                  Đã chọn {draftCards.length}/4 thẻ hiển thị trên dashboard.
-                </Typography>
-              </div>
-              <button
-                type="button"
-                onClick={() => setCardModalOpen(false)}
-                className="rounded-md p-2 text-gray-500 hover:bg-gray-100 hover:text-gray-900"
-                aria-label="Đóng"
-              >
-                <XMarkIcon className="h-5 w-5" />
-              </button>
-            </div>
-
-            <div className="mt-5 grid gap-3 sm:grid-cols-2">
-              {Object.entries(metricCards).map(([key, card]) => (
+      <AnimatePresence>
+        {cardModalOpen && (
+          <PopupOverlay className="qs-overlay fixed inset-0 z-50 flex items-end justify-center bg-gray-950/40 p-0 backdrop-blur-sm sm:items-center sm:p-4">
+            <PopupPanel className="max-h-[90vh] w-full overflow-y-auto rounded-t-md border border-gray-200 bg-white p-5 shadow-xl sm:max-w-2xl sm:rounded-md">
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <Typography variant="h5" className="font-bold text-gray-950">
+                    Chọn 4 thẻ thông tin
+                  </Typography>
+                  <Typography className="mt-1 text-sm text-gray-500">
+                    Đã chọn {draftCards.length}/4 thẻ hiển thị trên dashboard.
+                  </Typography>
+                </div>
                 <button
-                  key={key}
                   type="button"
-                  onClick={() => toggleDraftCard(key)}
-                  className={`rounded-md border p-3 text-left transition ${
-                    draftCards.includes(key)
-                      ? "border-blue-500 bg-blue-50"
-                      : "border-gray-200 bg-white hover:border-gray-300 hover:bg-gray-50"
-                  }`}
+                  onClick={() => setCardModalOpen(false)}
+                  className="rounded-md p-2 text-gray-500 hover:bg-gray-100 hover:text-gray-900"
+                  aria-label="Đóng"
                 >
-                  <div className="flex items-center gap-2">
-                    <Checkbox
-                      checked={draftCards.includes(key)}
-                      readOnly
-                      className="h-4 w-4 rounded border-gray-300"
-                      containerProps={{ className: "p-0" }}
-                    />
-                    <span className="text-sm font-bold text-gray-900">
-                      {card.label}
-                    </span>
-                  </div>
-                  <div className="mt-2 text-xs font-medium text-gray-500">
-                    {card.detail}
-                  </div>
+                  <XMarkIcon className="h-5 w-5" />
                 </button>
-              ))}
-            </div>
+              </div>
 
-            <div className="mt-6 flex justify-end gap-2">
-              <Button
-                variant="text"
-                onClick={() => setCardModalOpen(false)}
-                className="rounded-md normal-case text-gray-700"
-              >
-                Hủy
-              </Button>
-              <Button
-                onClick={saveCards}
-                disabled={draftCards.length !== 4}
-                className="rounded-md bg-green-500 normal-case text-white hover:bg-green-600"
-              >
-                Lưu thay đổi
-              </Button>
-            </div>
-          </Card>
-        </div>
-      )}
+              <div className="mt-5 grid gap-3 sm:grid-cols-2">
+                {Object.entries(metricCards).map(([key, card]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => toggleDraftCard(key)}
+                    className={`rounded-md border p-3 text-left transition ${
+                      draftCards.includes(key)
+                        ? "border-blue-500 bg-blue-50"
+                        : "border-gray-200 bg-white hover:border-gray-300 hover:bg-gray-50"
+                    }`}
+                  >
+                    <div className="flex items-center gap-2">
+                      <Checkbox
+                        checked={draftCards.includes(key)}
+                        readOnly
+                        className="h-4 w-4 rounded border-gray-300"
+                        containerProps={{ className: "p-0" }}
+                      />
+                      <span className="text-sm font-bold text-gray-900">
+                        {card.label}
+                      </span>
+                    </div>
+                    <div className="mt-2 text-xs font-medium text-gray-500">
+                      {card.detail}
+                    </div>
+                  </button>
+                ))}
+              </div>
+
+              <div className="mt-6 flex justify-end gap-2">
+                <Button
+                  variant="text"
+                  onClick={() => setCardModalOpen(false)}
+                  className="rounded-md normal-case text-gray-700"
+                >
+                  Hủy
+                </Button>
+                <Button
+                  onClick={saveCards}
+                  disabled={draftCards.length !== 4}
+                  className="rounded-lg bg-indigo-600 normal-case text-white hover:bg-indigo-700"
+                >
+                  Lưu thay đổi
+                </Button>
+              </div>
+            </PopupPanel>
+          </PopupOverlay>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

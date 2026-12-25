@@ -1,12 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import axios from "axios";
-import {
-  Button,
-  Card,
-  Chip,
-  Spinner,
-  Typography,
-} from "@material-tailwind/react";
+import { Button } from "@material-tailwind/react/components/Button";
+import { Card } from "@material-tailwind/react/components/Card";
+import { Chip } from "@material-tailwind/react/components/Chip";
+import { Spinner } from "@material-tailwind/react/components/Spinner";
+import { Typography } from "@material-tailwind/react/components/Typography";
 import {
   ArrowPathIcon,
   CalendarDaysIcon,
@@ -173,9 +171,6 @@ export default function AttendanceHistoryPage() {
     <div className="mx-auto max-w-[1500px] space-y-5">
       <OperationalPageHeader
         title="Lịch sử chấm công"
-        description={dateRange.startDate && dateRange.endDate
-          ? `${dateRange.startDate} đến ${dateRange.endDate}`
-          : "Theo dõi lịch sử chấm công, thời gian làm việc và các trạng thái cần lưu ý."}
         actions={<Button
           variant="outlined"
           size="sm"
@@ -270,7 +265,7 @@ export default function AttendanceHistoryPage() {
               </span>
             </button>
             {timePickerOpen && (
-              <div className="absolute left-0 top-12 z-30 w-full min-w-[280px] rounded-md border border-gray-200 bg-white p-3 shadow-xl sm:min-w-[420px]">
+              <div className="absolute left-0 top-12 z-30 w-full qs-menu rounded-md border border-gray-200 bg-white p-3 shadow-xl sm:min-w-[420px]">
                 <div className="mt-3 grid gap-3 sm:grid-cols-2">
                   <input
                     type="date"
@@ -347,7 +342,7 @@ export default function AttendanceHistoryPage() {
             Không có dữ liệu chấm công trong khoảng thời gian này.
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="qs-list">
             <table className="w-full min-w-[900px] text-left">
               <thead>
                 <tr className="border-b border-gray-100 bg-gray-50 text-xs font-bold uppercase tracking-wide text-gray-500">

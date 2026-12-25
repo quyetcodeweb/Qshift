@@ -1,5 +1,7 @@
 # QShift UI/UX Redesign Plan
 
+> Kế hoạch dưới đây ghi lại giai đoạn trước. Xem [bản rà soát giao diện QShift hiện tại](./QSHIFT_REDESIGN.md) và [bản mẫu tương tác](./qshift-ui-preview.html).
+
 **Status:** Phase 1 complete; first approved implementation slice complete (design foundation, app shell, ADMIN Dashboard)  
 **Scope:** React/Vite/Tailwind frontend only. Existing Express endpoints, MySQL schema, JWT authentication, role authorization, and business rules remain unchanged.
 

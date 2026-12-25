@@ -1,19 +1,15 @@
+import { AnimatePresence } from "motion/react";
+import { PopupOverlay, PopupPanel } from "../components/Popup";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import axios from "axios";
-import {
-  Button,
-  Card,
-  Chip,
-  Dialog,
-  DialogBody,
-  DialogFooter,
-  DialogHeader,
-  Input,
-  Option,
-  Select,
-  Spinner,
-  Typography,
-} from "@material-tailwind/react";
+import { Button } from "@material-tailwind/react/components/Button";
+import { Card } from "@material-tailwind/react/components/Card";
+import { Chip } from "@material-tailwind/react/components/Chip";
+import { Dialog, DialogBody, DialogFooter, DialogHeader } from "../components/Dialog";
+import { Input } from "@material-tailwind/react/components/Input";
+import { Option, Select } from "@material-tailwind/react/components/Select";
+import { Spinner } from "@material-tailwind/react/components/Spinner";
+import { Typography } from "@material-tailwind/react/components/Typography";
 import {
   ArrowPathIcon,
   BriefcaseIcon,
@@ -580,8 +576,7 @@ export default function EmployeePage() {
   return (
     <div className="mx-auto max-w-[1500px] space-y-5">
       <OperationalPageHeader
-        title="Quản lý nhân viên"
-        description="Theo dõi hồ sơ, tài khoản và phân bổ vai trò nhân viên trong cùng một màn hình."
+        title="Nhân sự"
         actions={
           <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
           <Button
@@ -596,7 +591,7 @@ export default function EmployeePage() {
           <Button
             size="sm"
             onClick={openCreateForm}
-            className="flex h-10 items-center justify-center gap-2 rounded-lg !bg-green-600 px-4 normal-case !text-white shadow-none hover:!bg-green-700 hover:shadow-none"
+            className="flex h-11 items-center justify-center gap-2 rounded-lg !bg-indigo-600 px-4 normal-case !text-white shadow-none hover:!bg-indigo-700 hover:shadow-none"
             aria-label="Thêm nhân viên"
           >
             <PlusIcon className="h-5 w-5" />
@@ -633,7 +628,7 @@ export default function EmployeePage() {
           </div>
         </div>
 
-        <div className="hidden overflow-x-auto lg:block">
+        <div className="qs-list hidden lg:block">
           <table className="w-full min-w-[980px] text-left">
             <thead>
               <tr className="border-b border-gray-100 bg-gray-50 text-xs font-bold uppercase tracking-wide text-gray-500">
@@ -728,7 +723,7 @@ export default function EmployeePage() {
           </table>
         </div>
 
-        <div className="divide-y divide-slate-100 lg:hidden">
+        <div className="qs-list divide-y divide-slate-100 lg:hidden">
           {loading ? (
             <div className="px-4 py-14 text-center">
               <Spinner className="mx-auto h-8 w-8 text-blue-600" />
@@ -820,14 +815,14 @@ export default function EmployeePage() {
         </div>
       </Card>
 
-      <Dialog
+      <Dialog data-qs-dialog="panel"
         open={Boolean(selectedEmployee)}
         handler={() => setSelectedEmployee(null)}
         size="xl"
       >
         {selectedEmployee && (
           <>
-            <DialogHeader className="border-b border-gray-100 p-0">
+            <DialogHeader data-qs-dialog="header" className="border-b border-gray-100 p-0">
               <div className="flex w-full items-center justify-between gap-3 px-5 py-4">
                 <div className="flex items-center gap-3">
                   <EmployeeAvatar employee={selectedEmployee} size="lg" />
@@ -888,7 +883,7 @@ export default function EmployeePage() {
               </div>
             </DialogHeader>
 
-            <DialogBody className="max-h-[72vh] overflow-y-auto p-5">
+            <DialogBody data-qs-dialog="body" className="max-h-[72vh] overflow-y-auto p-5">
               <div className="grid gap-4 lg:grid-cols-3">
                 <Card className="rounded-md border border-gray-200 p-4 shadow-sm lg:col-span-2">
                   <Typography className="mb-4 text-sm font-bold uppercase tracking-wide text-gray-500">
@@ -974,7 +969,7 @@ export default function EmployeePage() {
         )}
       </Dialog>
 
-      <Dialog
+      <Dialog data-qs-dialog="panel"
         open={formOpen}
         handler={() => {
           setFormOpen(false);
@@ -983,7 +978,7 @@ export default function EmployeePage() {
         size="lg"
         className="m-0 flex h-[100dvh] max-h-[100dvh] w-full max-w-none flex-col overflow-hidden rounded-none sm:m-auto sm:h-auto sm:max-h-[92dvh] sm:max-w-3xl sm:rounded-xl"
       >
-        <DialogHeader className="shrink-0 border-b border-slate-100 px-4 py-4 sm:px-6">
+        <DialogHeader data-qs-dialog="header" className="shrink-0 border-b border-slate-100 px-4 py-4 sm:px-6">
           <div className="flex w-full items-start justify-between gap-4">
             <div>
             <Typography variant="h5" className="font-bold text-gray-950">
@@ -1009,7 +1004,7 @@ export default function EmployeePage() {
             </button>
           </div>
         </DialogHeader>
-        <DialogBody className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-4 sm:p-6">
+        <DialogBody data-qs-dialog="body" className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-4 sm:p-6">
           <div>
             <div className="mb-3 text-xs font-bold uppercase tracking-wide text-slate-500">
               Thông tin cơ bản
@@ -1155,7 +1150,7 @@ export default function EmployeePage() {
             </div>
           )}
         </DialogBody>
-        <DialogFooter className="grid shrink-0 grid-cols-2 gap-2 border-t border-gray-100 bg-white px-4 py-3 sm:flex sm:px-6">
+        <DialogFooter data-qs-dialog="footer" className="grid shrink-0 grid-cols-2 gap-2 border-t border-gray-100 bg-white px-4 py-3 sm:flex sm:px-6">
           <Button
             variant="text"
             onClick={() => {
@@ -1170,7 +1165,7 @@ export default function EmployeePage() {
           <Button
             onClick={saveEmployee}
             disabled={savingEmployee}
-            className="h-11 rounded-lg !bg-green-600 normal-case !text-white shadow-none hover:!bg-green-700 hover:shadow-none disabled:!bg-green-300"
+            className="h-11 rounded-lg !bg-indigo-600 normal-case !text-white shadow-none hover:!bg-indigo-700 hover:shadow-none disabled:!bg-slate-200 disabled:!text-slate-600"
           >
             {savingEmployee
               ? "Đang lưu..."
@@ -1181,210 +1176,212 @@ export default function EmployeePage() {
         </DialogFooter>
       </Dialog>
 
-      {roleDrawerOpen && (
-        <div className="fixed inset-0 z-50 flex justify-end bg-gray-950/40 backdrop-blur-sm">
-          <div className="flex h-full w-full max-w-xl flex-col bg-white shadow-2xl">
-            <div className="flex items-center justify-between border-b border-gray-100 px-5 py-4">
-              <div>
-                <Typography variant="h5" className="font-bold text-gray-950">
-                  Vai trò nhân viên
-                </Typography>
-                <Typography className="mt-1 text-sm text-gray-500">
-                  Tạo vai trò và gán vai trò cho từng nhân viên.
-                </Typography>
+      <AnimatePresence>
+        {roleDrawerOpen && (
+          <PopupOverlay className="fixed inset-0 z-50 flex justify-end bg-gray-950/40 backdrop-blur-sm">
+            <PopupPanel side="right" className="flex h-full w-full max-w-xl flex-col bg-white shadow-2xl">
+              <div className="flex items-center justify-between border-b border-gray-100 px-5 py-4">
+                <div>
+                  <Typography variant="h5" className="font-bold text-gray-950">
+                    Vai trò nhân viên
+                  </Typography>
+                  <Typography className="mt-1 text-sm text-gray-500">
+                    Tạo vai trò và gán vai trò cho từng nhân viên.
+                  </Typography>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Button
+                    size="sm"
+                    onClick={() => setCreateRoleOpen(true)}
+                    className="flex h-10 w-10 items-center justify-center rounded-lg !bg-indigo-600 p-0 !text-white shadow-none hover:!bg-indigo-700"
+                    aria-label="Thêm vai trò"
+                  >
+                    <PlusIcon className="h-5 w-5" />
+                  </Button>
+                  <button
+                    type="button"
+                    onClick={() => setRoleDrawerOpen(false)}
+                    className="rounded-md p-2 text-gray-500 hover:bg-gray-100 hover:text-gray-950"
+                    aria-label="Đóng"
+                  >
+                    <XMarkIcon className="h-5 w-5" />
+                  </button>
+                </div>
               </div>
-              <div className="flex items-center gap-2">
-                <Button
-                  size="sm"
-                  onClick={() => setCreateRoleOpen(true)}
-                  className="flex h-10 w-10 items-center justify-center rounded-md !bg-green-600 p-0 !text-white shadow-none hover:!bg-green-700"
-                  aria-label="Thêm vai trò"
-                >
-                  <PlusIcon className="h-5 w-5" />
-                </Button>
-                <button
-                  type="button"
-                  onClick={() => setRoleDrawerOpen(false)}
-                  className="rounded-md p-2 text-gray-500 hover:bg-gray-100 hover:text-gray-950"
-                  aria-label="Đóng"
-                >
-                  <XMarkIcon className="h-5 w-5" />
-                </button>
-              </div>
-            </div>
 
-            <div className="flex-1 space-y-5 overflow-y-auto p-5">
-              <Card className="rounded-md border border-gray-200 p-4 shadow-sm">
-                <div className="grid gap-4">
-                  <div className="relative">
-                    <button
-                      type="button"
-                      onClick={() => setRoleEmployeePickerOpen((open) => !open)}
-                      className="flex h-11 w-full items-center justify-between rounded-md border border-gray-300 bg-white px-3 text-left text-sm font-semibold text-gray-900 outline-none transition hover:border-blue-500 focus:border-blue-600"
-                    >
-                      <span className="min-w-0 flex-1 truncate">
-                        {selectedRoleEmployeeObj?.name || "Chọn nhân viên"}
-                      </span>
-                      <UserCircleIcon className="h-5 w-5 shrink-0 text-gray-400" />
-                    </button>
-                    {roleEmployeePickerOpen && (
-                      <div className="absolute left-0 top-12 z-40 w-full rounded-md border border-gray-200 bg-white p-2 shadow-xl">
-                        <div className="relative mb-2">
-                          <MagnifyingGlassIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
-                          <input
-                            value={roleEmployeeSearch}
-                            onChange={(event) =>
-                              setRoleEmployeeSearch(event.target.value)
-                            }
-                            placeholder="Tìm tên, email, SĐT..."
-                            className="h-10 w-full rounded-md border border-gray-200 bg-white pl-9 pr-3 text-sm font-medium text-gray-900 outline-none focus:border-blue-600"
-                          />
+              <div className="flex-1 space-y-5 overflow-y-auto p-5">
+                <Card className="rounded-md border border-gray-200 p-4 shadow-sm">
+                  <div className="grid gap-4">
+                    <div className="relative">
+                      <button
+                        type="button"
+                        onClick={() => setRoleEmployeePickerOpen((open) => !open)}
+                        className="flex h-11 w-full items-center justify-between rounded-md border border-gray-300 bg-white px-3 text-left text-sm font-semibold text-gray-900 outline-none transition hover:border-blue-500 focus:border-blue-600"
+                      >
+                        <span className="min-w-0 flex-1 truncate">
+                          {selectedRoleEmployeeObj?.name || "Chọn nhân viên"}
+                        </span>
+                        <UserCircleIcon className="h-5 w-5 shrink-0 text-gray-400" />
+                      </button>
+                      {roleEmployeePickerOpen && (
+                        <div className="mt-2 w-full rounded-md border border-gray-200 bg-white p-2 shadow-xl">
+                          <div className="relative mb-2">
+                            <MagnifyingGlassIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+                            <input
+                              value={roleEmployeeSearch}
+                              onChange={(event) =>
+                                setRoleEmployeeSearch(event.target.value)
+                              }
+                              placeholder="Tìm tên, email, SĐT..."
+                              className="h-10 w-full rounded-md border border-gray-200 bg-white pl-9 pr-3 text-sm font-medium text-gray-900 outline-none focus:border-blue-600"
+                            />
+                          </div>
+                          <div className="max-h-64 space-y-1 overflow-y-auto pr-1">
+                            {filteredRoleEmployees.map((employee) => (
+                              <button
+                                key={employee.employee_id}
+                                type="button"
+                                onClick={() => {
+                                  setSelectedRoleEmployee(
+                                    String(employee.employee_id),
+                                  );
+                                  setRoleEmployeePickerOpen(false);
+                                  setRoleEmployeeSearch("");
+                                }}
+                                className={`w-full rounded-md px-3 py-2 text-left transition ${
+                                  String(employee.employee_id) ===
+                                  selectedRoleEmployee
+                                    ? "bg-blue-50 text-blue-700"
+                                    : "text-gray-700 hover:bg-gray-50"
+                                }`}
+                              >
+                                <div className="truncate text-sm font-bold">
+                                  {employee.name}
+                                </div>
+                                <div className="truncate text-xs font-medium text-gray-500">
+                                  {employee.email ||
+                                    employee.phone ||
+                                    `NV-${employee.employee_id}`}
+                                </div>
+                              </button>
+                            ))}
+                          </div>
                         </div>
-                        <div className="max-h-64 space-y-1 overflow-y-auto pr-1">
-                          {filteredRoleEmployees.map((employee) => (
-                            <button
-                              key={employee.employee_id}
-                              type="button"
-                              onClick={() => {
-                                setSelectedRoleEmployee(
-                                  String(employee.employee_id),
-                                );
-                                setRoleEmployeePickerOpen(false);
-                                setRoleEmployeeSearch("");
-                              }}
-                              className={`w-full rounded-md px-3 py-2 text-left transition ${
-                                String(employee.employee_id) ===
-                                selectedRoleEmployee
-                                  ? "bg-blue-50 text-blue-700"
-                                  : "text-gray-700 hover:bg-gray-50"
-                              }`}
-                            >
-                              <div className="truncate text-sm font-bold">
-                                {employee.name}
-                              </div>
-                              <div className="truncate text-xs font-medium text-gray-500">
-                                {employee.email ||
-                                  employee.phone ||
-                                  `NV-${employee.employee_id}`}
-                              </div>
-                            </button>
-                          ))}
+                      )}
+                    </div>
+
+                    {selectedRoleEmployeeObj && (
+                      <div className="flex items-center gap-3 rounded-md bg-gray-50 p-3">
+                        <EmployeeAvatar employee={selectedRoleEmployeeObj} />
+                        <div className="min-w-0">
+                          <div className="truncate text-sm font-bold text-gray-950">
+                            {selectedRoleEmployeeObj.name}
+                          </div>
+                          <div className="text-xs font-medium text-gray-500">
+                            {selectedRoleEmployeeObj.email ||
+                              selectedRoleEmployeeObj.phone}
+                          </div>
                         </div>
                       </div>
                     )}
                   </div>
+                </Card>
 
-                  {selectedRoleEmployeeObj && (
-                    <div className="flex items-center gap-3 rounded-md bg-gray-50 p-3">
-                      <EmployeeAvatar employee={selectedRoleEmployeeObj} />
-                      <div className="min-w-0">
-                        <div className="truncate text-sm font-bold text-gray-950">
-                          {selectedRoleEmployeeObj.name}
-                        </div>
-                        <div className="text-xs font-medium text-gray-500">
-                          {selectedRoleEmployeeObj.email ||
-                            selectedRoleEmployeeObj.phone}
-                        </div>
-                      </div>
+                <Card className="rounded-md border border-gray-200 p-4 shadow-sm">
+                  <div className="mb-4 flex items-center justify-between">
+                    <Typography variant="h6" className="font-bold text-gray-950">
+                      Thêm vai trò nhân viên
+                    </Typography>
+                    <SparklesIcon className="h-5 w-5 text-blue-600" />
+                  </div>
+                  <div className="grid gap-3 sm:grid-cols-[1fr_auto]">
+                    <Select
+                      label="Vai trò"
+                      value={selectedRole}
+                      onChange={(value) => setSelectedRole(value || "")}
+                    >
+                      {roles
+                        .filter(
+                          (role) =>
+                            !employeeRoles.some(
+                              (employeeRole) =>
+                                employeeRole.role_id === role.role_id,
+                            ),
+                        )
+                        .map((role) => (
+                          <Option key={role.role_id} value={String(role.role_id)}>
+                            {role.role_name}
+                          </Option>
+                        ))}
+                    </Select>
+                    <Button
+                      onClick={addEmployeeRole}
+                      disabled={!selectedRole}
+                      className="rounded-lg !bg-indigo-600 normal-case !text-white shadow-none hover:!bg-indigo-700 disabled:!bg-blue-300"
+                    >
+                      Thêm
+                    </Button>
+                  </div>
+                </Card>
+
+                <Card className="rounded-md border border-gray-200 p-4 shadow-sm">
+                  <Typography
+                    variant="h6"
+                    className="mb-4 font-bold text-gray-950"
+                  >
+                    Vai trò hiện tại
+                  </Typography>
+                  {employeeRoles.length === 0 ? (
+                    <div className="rounded-md border border-dashed border-gray-200 bg-gray-50 p-6 text-center text-sm font-medium text-gray-500">
+                      Nhân viên này chưa có vai trò
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap gap-2">
+                      {employeeRoles.map((role) => (
+                        <Chip
+                          key={role.role_id}
+                          value={role.role_name}
+                          onClose={() => removeEmployeeRole(role.role_id)}
+                          style={{ backgroundColor: role.color || "#2563eb" }}
+                          className="rounded-md text-white"
+                        />
+                      ))}
                     </div>
                   )}
-                </div>
-              </Card>
+                </Card>
 
-              <Card className="rounded-md border border-gray-200 p-4 shadow-sm">
-                <div className="mb-4 flex items-center justify-between">
-                  <Typography variant="h6" className="font-bold text-gray-950">
-                    Thêm vai trò nhân viên
+                <Card className="rounded-md border border-gray-200 p-4 shadow-sm">
+                  <Typography
+                    variant="h6"
+                    className="mb-4 font-bold text-gray-950"
+                  >
+                    Danh sách vai trò
                   </Typography>
-                  <SparklesIcon className="h-5 w-5 text-blue-600" />
-                </div>
-                <div className="grid gap-3 sm:grid-cols-[1fr_auto]">
-                  <Select
-                    label="Vai trò"
-                    value={selectedRole}
-                    onChange={(value) => setSelectedRole(value || "")}
-                  >
-                    {roles
-                      .filter(
-                        (role) =>
-                          !employeeRoles.some(
-                            (employeeRole) =>
-                              employeeRole.role_id === role.role_id,
-                          ),
-                      )
-                      .map((role) => (
-                        <Option key={role.role_id} value={String(role.role_id)}>
-                          {role.role_name}
-                        </Option>
-                      ))}
-                  </Select>
-                  <Button
-                    onClick={addEmployeeRole}
-                    disabled={!selectedRole}
-                    className="rounded-md !bg-blue-600 normal-case !text-white shadow-none hover:!bg-blue-700 disabled:!bg-blue-300"
-                  >
-                    Thêm
-                  </Button>
-                </div>
-              </Card>
-
-              <Card className="rounded-md border border-gray-200 p-4 shadow-sm">
-                <Typography
-                  variant="h6"
-                  className="mb-4 font-bold text-gray-950"
-                >
-                  Vai trò hiện tại
-                </Typography>
-                {employeeRoles.length === 0 ? (
-                  <div className="rounded-md border border-dashed border-gray-200 bg-gray-50 p-6 text-center text-sm font-medium text-gray-500">
-                    Nhân viên này chưa có vai trò
-                  </div>
-                ) : (
                   <div className="flex flex-wrap gap-2">
-                    {employeeRoles.map((role) => (
-                      <Chip
+                    {roles.map((role) => (
+                      <span
                         key={role.role_id}
-                        value={role.role_name}
-                        onClose={() => removeEmployeeRole(role.role_id)}
+                        className="rounded-md px-3 py-1.5 text-xs font-bold text-white"
                         style={{ backgroundColor: role.color || "#2563eb" }}
-                        className="rounded-md text-white"
-                      />
+                      >
+                        {role.role_name}
+                      </span>
                     ))}
                   </div>
-                )}
-              </Card>
+                </Card>
+              </div>
+            </PopupPanel>
+          </PopupOverlay>
+        )}
+      </AnimatePresence>
 
-              <Card className="rounded-md border border-gray-200 p-4 shadow-sm">
-                <Typography
-                  variant="h6"
-                  className="mb-4 font-bold text-gray-950"
-                >
-                  Danh sách vai trò
-                </Typography>
-                <div className="flex flex-wrap gap-2">
-                  {roles.map((role) => (
-                    <span
-                      key={role.role_id}
-                      className="rounded-md px-3 py-1.5 text-xs font-bold text-white"
-                      style={{ backgroundColor: role.color || "#2563eb" }}
-                    >
-                      {role.role_name}
-                    </span>
-                  ))}
-                </div>
-              </Card>
-            </div>
-          </div>
-        </div>
-      )}
-
-      <Dialog
+      <Dialog data-qs-dialog="panel"
         open={createRoleOpen}
         handler={() => setCreateRoleOpen(false)}
         size="sm"
       >
         <DialogHeader>Tạo vai trò mới</DialogHeader>
-        <DialogBody className="space-y-4">
+        <DialogBody data-qs-dialog="body" className="space-y-4">
           <Input
             label="Tên vai trò"
             value={newRoleName}
@@ -1412,7 +1409,7 @@ export default function EmployeePage() {
             </div>
           </div>
         </DialogBody>
-        <DialogFooter className="gap-2">
+        <DialogFooter data-qs-dialog="footer" className="gap-2">
           <Button
             variant="text"
             onClick={() => setCreateRoleOpen(false)}
@@ -1423,7 +1420,7 @@ export default function EmployeePage() {
           <Button
             onClick={createRole}
             disabled={!newRoleName.trim()}
-            className="rounded-md !bg-green-600 normal-case !text-white shadow-none hover:!bg-green-700 disabled:!bg-green-300"
+            className="rounded-lg !bg-indigo-600 normal-case !text-white shadow-none hover:!bg-indigo-700 disabled:!bg-slate-200 disabled:!text-slate-600"
           >
             Tạo vai trò
           </Button>

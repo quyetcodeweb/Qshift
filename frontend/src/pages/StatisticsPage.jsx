@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { staffing, attendanceSummary, reviewReason } from "../utils/operations";
 import axios from "axios";
 import {
   ArrowDownTrayIcon,
@@ -6,7 +8,7 @@ import {
   BanknotesIcon,
   CalendarDaysIcon,
   ChartBarIcon,
-  CheckCircleIcon,
+
   ClockIcon,
   ExclamationTriangleIcon,
   UserGroupIcon,
@@ -29,32 +31,26 @@ const views = [
 
 const toneClasses = {
   blue: {
-    bar: "bg-blue-600",
     soft: "bg-blue-50 text-blue-700 ring-blue-100",
     icon: "bg-blue-50 text-blue-700",
   },
   green: {
-    bar: "bg-emerald-600",
     soft: "bg-emerald-50 text-emerald-700 ring-emerald-100",
     icon: "bg-emerald-50 text-emerald-700",
   },
   orange: {
-    bar: "bg-orange-500",
     soft: "bg-orange-50 text-orange-700 ring-orange-100",
     icon: "bg-orange-50 text-orange-700",
   },
   red: {
-    bar: "bg-red-600",
     soft: "bg-red-50 text-red-700 ring-red-100",
     icon: "bg-red-50 text-red-700",
   },
   violet: {
-    bar: "bg-violet-600",
     soft: "bg-violet-50 text-violet-700 ring-violet-100",
     icon: "bg-violet-50 text-violet-700",
   },
   gray: {
-    bar: "bg-gray-500",
     soft: "bg-gray-100 text-gray-700 ring-gray-200",
     icon: "bg-gray-100 text-gray-700",
   },
@@ -106,22 +102,6 @@ function timeLabel(value) {
   return raw.includes(" ") ? raw.slice(11, 16) : raw.slice(0, 5);
 }
 
-function normalize(value) {
-  return String(value || "")
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase();
-}
-
-function isActiveEmployee(employee) {
-  const status = normalize(employee.status);
-  return !status || status.includes("active") || status.includes("dang") || status === "1";
-}
-
-function percent(part, total) {
-  return total ? Math.round((part / total) * 100) : 0;
-}
-
 function countBy(items, getKey) {
   return items.reduce((map, item) => {
     const key = getKey(item);
@@ -160,16 +140,13 @@ function Metric({ icon, label, value, helper, tone = "blue" }) {
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="text-[11px] font-extrabold uppercase tracking-[0.12em] text-gray-500">{label}</div>
-          <div className="mt-2 truncate text-2xl font-black tracking-tight text-gray-950 sm:text-3xl">
+          <div className="mt-2 break-words text-xl font-bold tracking-tight text-gray-950 sm:text-2xl">
             {value}
           </div>
         </div>
         <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${classes.icon}`}>
           <MetricIcon className="h-5 w-5" />
         </div>
-      </div>
-      <div className="mt-4 h-1.5 w-14 rounded-full bg-gray-100">
-        <div className={`h-full w-2/3 rounded-full ${classes.bar}`} />
       </div>
       <div className="mt-3 text-sm font-medium leading-5 text-gray-600">{helper}</div>
     </section>
@@ -183,9 +160,9 @@ function SolidButton({ children, onClick, disabled, active = true }) {
       onClick={onClick}
       disabled={disabled}
       style={{
-        backgroundColor: active ? "#1d4ed8" : "#ffffff",
+        backgroundColor: active ? "var(--qs-primary)" : "#ffffff",
         color: active ? "#ffffff" : "#334155",
-        borderColor: active ? "#1d4ed8" : "#cbd5e1",
+        borderColor: active ? "var(--qs-primary)" : "#cbd5e1",
       }}
       className="inline-flex h-11 items-center justify-center gap-2 rounded-xl border px-4 text-sm font-black transition hover:-translate-y-0.5 hover:opacity-90 disabled:opacity-60"
     >
@@ -196,7 +173,7 @@ function SolidButton({ children, onClick, disabled, active = true }) {
 
 function Section({ title, subtitle, action, children }) {
   return (
-    <section className="rounded-2xl border border-gray-200 bg-white shadow-[0_12px_32px_rgba(15,23,42,0.05)]">
+    <section className="min-w-0 rounded-2xl border border-gray-200 bg-white shadow-[0_12px_32px_rgba(15,23,42,0.05)]">
       <div className="flex flex-col gap-2 border-b border-gray-100 px-4 py-4 sm:flex-row sm:items-start sm:justify-between sm:px-5">
         <div>
           <h2 className="text-base font-black text-gray-950 sm:text-lg">{title}</h2>
@@ -249,7 +226,8 @@ function BarList({ data, suffix = "", empty = "Chưa có dữ liệu" }) {
 
 function MiniTrend({ data }) {
   const max = Math.max(1, ...data.map((item) => n(item.value)));
-  const rows = data.length ? data : [{ label: "01", value: 0 }];
+  if (!data.length) return <EmptyState text="Chưa có lượt chấm vào" />;
+  const rows = data;
 
   return (
     <div className="flex h-52 items-end gap-2 overflow-x-auto rounded-md bg-slate-50 px-3 py-4">
@@ -267,11 +245,8 @@ function MiniTrend({ data }) {
   );
 }
 
-function EfficiencyStatus({ value }) {
-  if (value >= 90) return <Status tone="green">Ổn định</Status>;
-  if (value >= 70) return <Status tone="blue">Theo dõi</Status>;
-  if (value >= 50) return <Status tone="orange">Cần chú ý</Status>;
-  return <Status tone="red">Cần xử lý</Status>;
+function ReviewStatus({ row }) {
+  return row.issue_shifts ? <Status tone="orange">Chờ đối soát</Status> : <Status>Không có lỗi chờ</Status>;
 }
 
 function EmployeeTable({ rows }) {
@@ -279,15 +254,15 @@ function EmployeeTable({ rows }) {
 
   return (
     <>
-      <div className="hidden max-h-[34rem] overflow-auto overscroll-contain lg:block">
+      <div className="hidden qs-list lg:block">
         <table className="w-full min-w-[920px] text-left">
           <thead>
             <tr className="sticky top-0 z-10 border-b border-gray-200 bg-white text-xs font-black uppercase tracking-wide text-gray-500">
               <th className="py-3 pr-4">Nhân viên</th>
               <th className="px-4 py-3 text-right">Ca</th>
-              <th className="px-4 py-3 text-right">Giờ công</th>
+              <th className="px-4 py-3 text-right">Giờ trả lương</th>
               <th className="px-4 py-3 text-right">Lương</th>
-              <th className="px-4 py-3 text-right">Đúng giờ</th>
+              <th className="px-4 py-3 text-right">Giờ thực tế</th>
               <th className="px-4 py-3 text-right">Trễ</th>
               <th className="px-4 py-3 text-right">Lỗi công</th>
               <th className="py-3 pl-4">Trạng thái</th>
@@ -303,11 +278,11 @@ function EmployeeTable({ rows }) {
                 <td className="px-4 py-3 text-right font-bold text-slate-700">{fmt(row.total_shifts)}</td>
                 <td className="px-4 py-3 text-right font-bold text-slate-700">{fmt(row.worked_hours, 1)}h</td>
                 <td className="px-4 py-3 text-right font-black text-slate-950">{money(row.total_salary)}</td>
-                <td className="px-4 py-3 text-right font-bold text-emerald-700">{fmt(row.efficiency)}%</td>
+                <td className="px-4 py-3 text-right font-bold text-emerald-700">{fmt(row.actual_hours, 1)}h</td>
                 <td className="px-4 py-3 text-right font-bold text-orange-700">{fmt(row.late_shifts)}</td>
                 <td className="px-4 py-3 text-right font-bold text-red-700">{fmt(row.issue_shifts)}</td>
                 <td className="py-3 pl-4">
-                  <EfficiencyStatus value={n(row.efficiency)} />
+                  <ReviewStatus row={row} />
                 </td>
               </tr>
             ))}
@@ -315,7 +290,7 @@ function EmployeeTable({ rows }) {
         </table>
       </div>
 
-      <div className="grid max-h-[34rem] gap-3 overflow-y-auto pr-1 overscroll-contain lg:hidden">
+      <div className="qs-list grid gap-3 pr-1 lg:hidden">
         {rows.map((row) => (
           <article key={row.employee_id} className="rounded-md border border-slate-200 p-3">
             <div className="flex items-start justify-between gap-3">
@@ -323,7 +298,7 @@ function EmployeeTable({ rows }) {
                 <div className="truncate text-sm font-black text-slate-950">{row.employee_name}</div>
                 <div className="mt-1 text-xs font-medium text-slate-500">{row.email || `ID ${row.employee_id}`}</div>
               </div>
-              <EfficiencyStatus value={n(row.efficiency)} />
+              <ReviewStatus row={row} />
             </div>
             <div className="mt-3 grid grid-cols-2 gap-2 text-sm">
               <div className="rounded-md bg-slate-50 p-2">
@@ -331,8 +306,8 @@ function EmployeeTable({ rows }) {
                 <div className="font-black text-slate-950">{fmt(row.total_shifts)}</div>
               </div>
               <div className="rounded-md bg-slate-50 p-2">
-                <div className="text-xs font-bold text-slate-500">Giờ công</div>
-                <div className="font-black text-slate-950">{fmt(row.worked_hours, 1)}h</div>
+                <div className="text-xs font-bold text-slate-500">Giờ thực tế / trả lương</div>
+                <div className="font-black text-slate-950">{fmt(row.actual_hours, 1)} / {fmt(row.worked_hours, 1)}h</div>
               </div>
               <div className="rounded-md bg-slate-50 p-2">
                 <div className="text-xs font-bold text-slate-500">Lương</div>
@@ -356,7 +331,7 @@ function AttentionList({ rows }) {
   if (!rows.length) return <EmptyState text="Không có cảnh báo" />;
 
   return (
-    <div className="max-h-[30rem] space-y-3 overflow-y-auto pr-2 overscroll-contain">
+    <div className="qs-list space-y-3 pr-2">
       {rows.map((row) => (
         <div key={row.employee_id} className="rounded-md border border-slate-200 p-3">
           <div className="flex items-start justify-between gap-3">
@@ -382,7 +357,7 @@ function EventList({ events }) {
   if (!events.length) return <EmptyState text="Chưa có lượt ra vào" />;
 
   return (
-    <div className="grid max-h-[32rem] gap-3 overflow-y-auto pr-2 overscroll-contain lg:grid-cols-2">
+    <div className="qs-list grid gap-3 pr-2 lg:grid-cols-2">
       {events.map((event) => (
         <div
           key={`${event.schedule_id}-${event.effective_check_in || event.check_in || event.work_date}`}
@@ -413,9 +388,8 @@ export default function StatisticsPage() {
   const [month, setMonth] = useState(currentMonth);
   const [employeeId, setEmployeeId] = useState("all");
   const [employees, setEmployees] = useState([]);
-  const [schedules, setSchedules] = useState([]);
-  const [attendance, setAttendance] = useState([]);
-  const [payrollRows, setPayrollRows] = useState([]);
+  const request = useRef(null);
+  const [summaryRows, setPayrollRows] = useState([]);
   const [payrollDetails, setPayrollDetails] = useState([]);
   const [payrollTotals, setPayrollTotals] = useState({});
   const [payrollSettings, setPayrollSettings] = useState({});
@@ -424,43 +398,40 @@ export default function StatisticsPage() {
   const range = useMemo(() => monthRange(month), [month]);
 
   const fetchData = useCallback(async () => {
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    const { signal } = controller;
     try {
       setLoading(true);
       setError("");
       const headers = authHeaders();
       const employeeParam = employeeId !== "all" ? { employee_id: employeeId } : {};
-      const [employeeRes, scheduleRes, attendanceRes, payrollRes] = await Promise.all([
-        axios.get(`${API_URL}/employees`, { headers }),
-        axios.get(`${API_URL}/schedules/current`, {
-          headers,
-          params: { month: range.month, year: range.year, scope: "all" },
-        }),
-        axios.get(`${API_URL}/attendance/history`, {
-          headers,
-          params: { startDate: range.startDate, endDate: range.endDate, ...employeeParam },
-        }),
+      const [employeeRes, payrollRes] = await Promise.all([
+        axios.get(`${API_URL}/employees`, { headers, signal }),
         axios.get(`${API_URL}/payroll/summary`, {
-          headers,
+          headers, signal,
           params: { startDate: range.startDate, endDate: range.endDate, ...employeeParam },
         }),
       ]);
 
+      if (signal.aborted) return;
       setEmployees(employeeRes.data || []);
-      setSchedules(scheduleRes.data || []);
-      setAttendance(attendanceRes.data?.records || []);
       setPayrollRows(payrollRes.data?.rows || []);
       setPayrollDetails(payrollRes.data?.details || []);
       setPayrollTotals(payrollRes.data?.totals || {});
       setPayrollSettings(payrollRes.data?.settings || {});
     } catch (err) {
+      if (signal.aborted) return;
       setError(err.response?.data?.message || err.message || "Không thể tải thống kê");
     } finally {
-      setLoading(false);
+      if (!signal.aborted) setLoading(false);
     }
-  }, [employeeId, range.endDate, range.month, range.startDate, range.year]);
+  }, [employeeId, range.endDate, range.startDate]);
 
   useEffect(() => {
     fetchData();
+    return () => request.current?.abort();
   }, [fetchData]);
 
   const selectedEmployeeName = useMemo(() => {
@@ -473,12 +444,14 @@ export default function StatisticsPage() {
     return employees.filter((employee) => String(employee.employee_id) === String(employeeId));
   }, [employeeId, employees]);
 
+  const schedules = payrollDetails;
+  const attendanceStats = useMemo(() => attendanceSummary(payrollDetails), [payrollDetails]);
+  const payrollRows = useMemo(() => summaryRows.map(row => ({
+    ...row,
+    late_shifts: attendanceStats.lateByEmployee.get(row.employee_id) || 0,
+  })), [summaryRows, attendanceStats]);
   const employeeStats = useMemo(() => {
-    const active = filteredEmployees.filter(isActiveEmployee).length;
-    const inactive = Math.max(filteredEmployees.length - active, 0);
-    const noSchedule = filteredEmployees.filter(
-      (employee) => !schedules.some((schedule) => Number(schedule.employee_id) === Number(employee.employee_id)),
-    ).length;
+    const staff = staffing(filteredEmployees, schedules);
     const topWorkers = [...payrollRows]
       .sort((a, b) => n(b.worked_hours) - n(a.worked_hours))
       .slice(0, 6)
@@ -487,10 +460,9 @@ export default function StatisticsPage() {
         value: row.worked_hours,
         display: `${fmt(row.worked_hours, 1)}h - ${money(row.total_salary)}`,
       }));
-    const attention = [...payrollRows]
-      .sort((a, b) => n(b.late_shifts) + n(b.issue_shifts) - n(a.late_shifts) - n(a.issue_shifts))
-      .slice(0, 6);
-    return { active, inactive, noSchedule, topWorkers, attention };
+    const attention = payrollRows.filter(row => row.late_shifts || row.issue_shifts)
+      .sort((a, b) => n(b.late_shifts) + n(b.issue_shifts) - n(a.late_shifts) - n(a.issue_shifts));
+    return { ...staff, topWorkers, attention };
   }, [filteredEmployees, payrollRows, schedules]);
 
   const scheduleStats = useMemo(() => {
@@ -508,30 +480,7 @@ export default function StatisticsPage() {
     return { byShift, byWeekday, peakDays };
   }, [schedules]);
 
-  const attendanceStats = useMemo(() => {
-    const checkedIn = attendance.filter((item) => item.check_in).length;
-    const completed = attendance.filter((item) => item.check_in && item.check_out).length;
-    const late = attendance.filter((item) => item.attendance_status === "LATE").length;
-    const missing = attendance.filter((item) => !item.check_in).length;
-    const lateMinutes = payrollDetails.reduce((sum, item) => sum + n(item.late_minutes), 0);
-    const byDay = [...countBy(attendance.filter((item) => item.check_in), (item) => String(item.check_in).slice(8, 10)).entries()]
-      .map(([label, value]) => ({ label, value }))
-      .slice(-14);
-    const byHour = [...countBy(attendance.filter((item) => item.check_in), (item) => `${String(item.check_in).slice(11, 13)}:00`).entries()]
-      .map(([label, value]) => ({ label, value }))
-      .sort((a, b) => a.label.localeCompare(b.label));
-    return {
-      checkedIn,
-      completed,
-      late,
-      missing,
-      lateMinutes,
-      byDay,
-      byHour,
-      attendanceRate: percent(checkedIn, attendance.length),
-      completionRate: percent(completed, attendance.length),
-    };
-  }, [attendance, payrollDetails]);
+
 
   const salaryStats = useMemo(() => {
     const avgSalary = payrollRows.length
@@ -553,47 +502,31 @@ export default function StatisticsPage() {
     [payrollDetails],
   );
 
-  const operationalSignals = useMemo(() => {
-    const shiftsPerEmployee = employeeStats.active ? schedules.length / employeeStats.active : 0;
-    const busiestShift = scheduleStats.byShift[0];
-    return [
-      {
-        label: "Phủ lịch nhân sự",
-        value: `${fmt(employeeStats.noSchedule)} người chưa có ca`,
-        detail: `Đang có ${fmt(schedules.length)} ca được xếp cho ${fmt(employeeStats.active)} nhân viên hoạt động.`,
-        tone: employeeStats.noSchedule ? "orange" : "green",
-      },
-      {
-        label: "Kỷ luật giờ giấc",
-        value: `${fmt(attendanceStats.late)} lượt đi trễ`,
-        detail: `${fmt(attendanceStats.lateMinutes)} phút trễ, tỷ lệ hoàn tất chấm công ${fmt(attendanceStats.completionRate)}%.`,
-        tone: attendanceStats.late ? "orange" : "green",
-      },
-      {
-        label: "Ca cần xử lý lương",
-        value: `${fmt(payrollTotals.issue_shifts)} ca`,
-        detail: `Hiệu suất lương hiện tại ${fmt(payrollTotals.efficiency)}%; ${busiestShift ? `${busiestShift.label} là ca được xếp nhiều nhất.` : "Chưa có dữ liệu ca."}`,
-        tone: payrollTotals.issue_shifts ? "red" : "blue",
-      },
-      {
-        label: "Mật độ phân ca",
-        value: `${fmt(shiftsPerEmployee, 1)} ca / người`,
-        detail: "Chỉ số tham khảo theo số ca đã xếp và nhân sự đang hoạt động trong bộ lọc.",
-        tone: "blue",
-      },
-    ];
-  }, [attendanceStats, employeeStats, payrollTotals, scheduleStats, schedules.length]);
+  const paid = n(payrollTotals.worked_hours);
+  const { issues, completed, scheduled, actual, early, ended } = attendanceStats;
+  const operationalSignals = [
+    { label: "Chấm đủ vào và ra", value: attendanceStats.completionRate,
+      detail: `${completed} / ${ended} ca đã kết thúc · ${early} ca về sớm`, tone: "blue", view: "attendance" },
+    { label: "Giờ thực tế so với lịch", value: completed ? `${fmt(actual, 1)} / ${fmt(scheduled, 1)} giờ` : "—",
+      detail: "Chỉ tính ca đã kết thúc và đủ hai lần chấm", tone: "green", view: "schedules" },
+    { label: "Chi phí mỗi giờ trả lương", value: paid ? money(payrollTotals.total_salary / paid) : "—",
+      detail: `${fmt(paid, 1)} giờ trả lương · gồm thưởng và phạt`, tone: "orange", view: "payroll" },
+    { label: "Chưa được xếp ca", value: employeeStats.unassigned.length + " người",
+      detail: "Đang làm việc hoặc thử việc trong danh sách hiện tại", tone: "blue", view: "employees" },
+  ];
 
   const exportReport = () => {
     downloadCsv(
       `thong-ke-van-hanh-${month}.csv`,
-      ["Nhân viên", "Số ca", "Giờ lịch", "Giờ công", "Hiệu suất", "Đi trễ", "Ca lỗi", "Lương tạm tính"],
+      ["Nhân viên", "Số ca", "Giờ lịch", "Giờ thực tế", "Giờ trả lương", "Thưởng", "Phạt", "Đi trễ", "Ca lỗi", "Lương tạm tính"],
       payrollRows.map((row) => [
         row.employee_name,
         row.total_shifts,
         row.scheduled_hours,
+        row.actual_hours,
         row.worked_hours,
-        `${row.efficiency || 0}%`,
+        row.bonus_salary,
+        row.penalty_salary,
         row.late_shifts,
         row.issue_shifts,
         row.total_salary,
@@ -601,16 +534,15 @@ export default function StatisticsPage() {
     );
   };
 
-  const show = (...keys) => activeView === "overview" || keys.includes(activeView);
+  const show = (...keys) => keys.includes(activeView);
 
   return (
     <div className="mx-auto max-w-[1600px] space-y-5 pb-6">
       <OperationalPageHeader
-        title="Thống kê vận hành"
-        description="Theo dõi nhân sự, năng suất ca làm, chấm công và lương tạm tính trong một màn hình quản trị."
+        title="Phân tích"
         actions={
           <div className="flex flex-wrap gap-2">
-            <SolidButton onClick={exportReport} disabled={!payrollRows.length} active={false}>
+            <SolidButton onClick={exportReport} disabled={loading || Boolean(error) || !payrollRows.length} active={false}>
               <ArrowDownTrayIcon className="h-5 w-5" />
               Xuất CSV
             </SolidButton>
@@ -620,15 +552,14 @@ export default function StatisticsPage() {
             </SolidButton>
           </div>
         }
-      >
-        <div className="mt-3 flex flex-wrap gap-2 text-xs font-bold text-gray-600">
-          <span className="rounded-full border border-gray-200 bg-gray-50 px-3 py-1.5">{selectedEmployeeName}</span>
-          <span className="rounded-full border border-gray-200 bg-gray-50 px-3 py-1.5">{range.startDate} — {range.endDate}</span>
-        </div>
-      </OperationalPageHeader>
+      />
 
       <section className="rounded-2xl border border-gray-200 bg-white p-4 shadow-[0_12px_32px_rgba(15,23,42,0.05)] sm:p-5">
-        <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto]">
+        <div className="mb-3 flex flex-wrap gap-2 text-xs font-bold text-gray-600">
+          <span className="max-w-full truncate rounded-full border border-gray-200 bg-gray-50 px-3 py-1.5">{selectedEmployeeName}</span>
+          <span className="rounded-full border border-gray-200 bg-gray-50 px-3 py-1.5">{range.startDate} — {range.endDate}</span>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] [&_input]:min-w-0 [&_select]:min-w-0">
           <label className="grid gap-1 text-sm font-bold text-gray-700">
             Tháng báo cáo
             <input
@@ -668,9 +599,9 @@ export default function StatisticsPage() {
               type="button"
               onClick={() => setActiveView(view.key)}
               style={{
-                backgroundColor: activeView === view.key ? "#1d4ed8" : "transparent",
+                backgroundColor: activeView === view.key ? "var(--qs-primary)" : "transparent",
                 color: activeView === view.key ? "#ffffff" : "#475569",
-                borderColor: activeView === view.key ? "#1d4ed8" : "transparent",
+                borderColor: activeView === view.key ? "var(--qs-primary)" : "transparent",
               }}
               className="inline-flex h-10 shrink-0 items-center gap-2 rounded-xl border px-3 text-sm font-black transition hover:opacity-90"
             >
@@ -694,21 +625,21 @@ export default function StatisticsPage() {
             <div className="text-sm font-bold text-gray-600">Đang tổng hợp thống kê...</div>
           </div>
         </div>
-      ) : (
+      ) : error ? null : (
         <>
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <Metric
               icon={UserGroupIcon}
               label="Nhân viên hoạt động"
               value={fmt(employeeStats.active)}
-              helper={`${fmt(employeeStats.inactive)} ngừng hoạt động, ${fmt(employeeStats.noSchedule)} chưa có lịch`}
+              helper={`${fmt(employeeStats.inactive)} ngoài nhóm, ${fmt(employeeStats.unassigned.length)} chưa có lịch`}
               tone="blue"
             />
             <Metric
               icon={CalendarDaysIcon}
-              label="Ca đã xếp"
+              label="Ca đã công bố"
               value={fmt(schedules.length)}
-              helper={`${fmt(payrollTotals.scheduled_hours, 1)} giờ lịch, ${fmt(attendanceStats.attendanceRate)}% có chấm vào`}
+              helper={`${fmt(payrollTotals.scheduled_hours, 1)} giờ lịch · ${attendanceStats.upcoming} ca sắp tới`}
               tone="green"
             />
             <Metric
@@ -720,7 +651,7 @@ export default function StatisticsPage() {
             />
             <Metric
               icon={ExclamationTriangleIcon}
-              label="Đi trễ"
+              label="Ca trễ ghi nhận"
               value={fmt(attendanceStats.late)}
               helper={`${fmt(attendanceStats.lateMinutes)} phút trễ được ghi nhận`}
               tone="red"
@@ -730,15 +661,47 @@ export default function StatisticsPage() {
           {show("overview") && (
             <Section
               title="Tín hiệu vận hành"
-              subtitle="Các điểm cần ưu tiên dựa trên dữ liệu trong kỳ đang chọn — không dùng dữ liệu mô phỏng."
             >
               <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
                 {operationalSignals.map((signal) => (
-                  <article key={signal.label} className="rounded-xl border border-gray-200 bg-gray-50/70 p-4">
+                  <button type="button" key={signal.label} onClick={() => setActiveView(signal.view)} className="rounded-xl border border-gray-200 bg-gray-50/70 p-4 text-left transition hover:border-indigo-300 hover:bg-indigo-50/50">
                     <Status tone={signal.tone}>{signal.label}</Status>
                     <div className="mt-3 text-lg font-black tracking-tight text-gray-950">{signal.value}</div>
                     <p className="mt-2 text-sm leading-5 text-gray-600">{signal.detail}</p>
-                  </article>
+                  </button>
+                ))}
+              </div>
+            </Section>
+          )}
+
+          {show("overview","attendance") && (
+            <Section title={`Cần đối soát công (${issues.length})`} subtitle="Chọn một ca để mở Bảng lương của nhân viên trong ngày đó.">
+              {!issues.length ? <EmptyState text="Không có ca chờ đối soát" /> : (
+                <div className="qs-list divide-y divide-slate-100">
+                  {issues.map(item => (
+                    <Link key={item.schedule_id} to="/payroll?tab=resolve"
+                      state={{ review: { employeeId: String(item.employee_id), date: item.work_date } }}
+                      className="flex w-full flex-wrap items-center justify-between gap-2 rounded-lg p-3 text-left text-sm hover:bg-indigo-50">
+                      <span className="min-w-0">
+                        <strong className="block text-slate-900">{item.employee_name}</strong>
+                        {dateLabel(item.work_date)} · {item.shift_name} · {item.shift_time}
+                      </span>
+                      <Status tone="orange">{reviewReason(item)}</Status>
+                    </Link>
+                  ))}
+                </div>
+              )}
+            </Section>
+          )}
+
+          {show("overview","employees","schedules") && employeeStats.unassigned.length > 0 && (
+            <Section title="Nhân viên chưa có ca công bố">
+              <div className="qs-list flex flex-wrap gap-2">
+                {employeeStats.unassigned.map(person => (
+                  <Link key={person.employee_id} to="/createSchedule" state={{ assignEmployee: String(person.employee_id) }}
+                    className="rounded-lg bg-indigo-50 px-3 py-2 text-sm font-semibold text-indigo-800 hover:bg-indigo-100">
+                    Xếp ca cho {person.name}
+                  </Link>
                 ))}
               </div>
             </Section>
@@ -749,7 +712,7 @@ export default function StatisticsPage() {
               <Section title="Nhân viên cần chú ý" subtitle="Dựa trên số lượt trễ và ca thiếu dữ liệu.">
                 <AttentionList rows={employeeStats.attention} />
               </Section>
-              <Section title="Hiệu suất nhân viên" subtitle="Tổng hợp ca, giờ công, lương, đúng giờ và lỗi công.">
+              <Section title="Công và lương từng người" subtitle="Đối chiếu giờ thực tế với giờ trả lương.">
                 <EmployeeTable rows={payrollRows} />
               </Section>
             </div>
@@ -841,7 +804,7 @@ export default function StatisticsPage() {
                   <MiniTrend data={attendanceStats.byDay} />
                   <div className="mt-4 grid gap-3 sm:grid-cols-3">
                     <div className="rounded-md bg-slate-50 p-3">
-                      <div className="text-xs font-black uppercase text-slate-500">Đã vào ca</div>
+                      <div className="text-xs font-black uppercase text-slate-500">Đã vào ca ({attendanceStats.attendanceRate})</div>
                       <div className="mt-1 text-xl font-black text-slate-950">{fmt(attendanceStats.checkedIn)}</div>
                     </div>
                     <div className="rounded-md bg-slate-50 p-3">
@@ -850,7 +813,7 @@ export default function StatisticsPage() {
                     </div>
                     <div className="rounded-md bg-slate-50 p-3">
                       <div className="text-xs font-black uppercase text-slate-500">Tỷ lệ hoàn tất</div>
-                      <div className="mt-1 text-xl font-black text-slate-950">{fmt(attendanceStats.completionRate)}%</div>
+                      <div className="mt-1 text-xl font-black text-slate-950">{attendanceStats.completionRate}</div>
                     </div>
                   </div>
                 </Section>
@@ -864,19 +827,6 @@ export default function StatisticsPage() {
             </>
           )}
 
-          {activeView === "overview" && (
-            <Section
-              title="Tổng hợp nhanh"
-              subtitle="Các lát cắt quan trọng nhất của kỳ đang xem."
-              action={<Status tone={attendanceStats.missing > 0 ? "orange" : "green"}>{attendanceStats.missing} ca thiếu chấm</Status>}
-            >
-              <div className="grid gap-5 xl:grid-cols-[1fr_1fr_1fr]">
-                <BarList data={scheduleStats.byShift.slice(0, 5)} suffix=" ca" />
-                <BarList data={employeeStats.topWorkers.slice(0, 5)} empty="Chưa có giờ công" />
-                <AttentionList rows={employeeStats.attention.slice(0, 3)} />
-              </div>
-            </Section>
-          )}
         </>
       )}
     </div>

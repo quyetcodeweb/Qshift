@@ -1,20 +1,22 @@
+import { lazy } from "react";
 import { Routes, Route, Navigate } from "react-router-dom";
 import Layout from "./components/Layout";
-import Dashboard from "./pages/Dashboard";
-import Login from "./pages/Login";
-import EmployeePage from "./pages/EmployeePage";
-import ShiftsCalendar from "./pages/ShiftsCalendar";
 import ProtectedRoute from "./components/ProtectedRoute";
-import AvailabilityPage from "./pages/AvailabilityPage";
-import NotificationPage from "./pages/NotificationPage";
-import CreateSchedule from "./pages/CreateSchedule";
-import AttendancePage from "./pages/AttendancePage";
-import AttendanceHistoryPage from "./pages/AttendanceHistoryPage";
-import ProfilePage from "./pages/ProfilePage";
-import PayrollPage from "./pages/PayrollPage";
-import ShiftSwapManagementPage from "./pages/ShiftSwapManagementPage";
-import StatisticsPage from "./pages/StatisticsPage";
 import { getRole, isLoggedIn } from "./utils/auth";
+
+const Dashboard = lazy(() => import("./pages/Dashboard"));
+const Login = lazy(() => import("./pages/Login"));
+const EmployeePage = lazy(() => import("./pages/EmployeePage"));
+const ShiftsCalendar = lazy(() => import("./pages/ShiftsCalendar"));
+const AvailabilityPage = lazy(() => import("./pages/AvailabilityPage"));
+const NotificationPage = lazy(() => import("./pages/NotificationPage"));
+const CreateSchedule = lazy(() => import("./pages/CreateSchedule"));
+const AttendancePage = lazy(() => import("./pages/AttendancePage"));
+const AttendanceHistoryPage = lazy(() => import("./pages/AttendanceHistoryPage"));
+const ProfilePage = lazy(() => import("./pages/ProfilePage"));
+const PayrollPage = lazy(() => import("./pages/PayrollPage"));
+const ShiftSwapManagementPage = lazy(() => import("./pages/ShiftSwapManagementPage"));
+const StatisticsPage = lazy(() => import("./pages/StatisticsPage"));
 
 function App() {
   return (

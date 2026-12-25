@@ -1,13 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  Button,
-  Dialog,
-  Input,
-  Option,
-  Select,
-  Spinner,
-  Typography,
-} from "@material-tailwind/react";
+import { Button } from "@material-tailwind/react/components/Button";
+import { Dialog } from "./Dialog";
+import { Input } from "@material-tailwind/react/components/Input";
+import { Option, Select } from "@material-tailwind/react/components/Select";
+import { Spinner } from "@material-tailwind/react/components/Spinner";
+import { Typography } from "@material-tailwind/react/components/Typography";
 import axios from "axios";
 import { InformationCircleIcon } from "@heroicons/react/24/outline";
 import DraftSchedulesModal from "./DraftSchedulesModal";
@@ -206,7 +203,7 @@ function RoleRequirementsDialog({
 }) {
   const [showPriorityHelp, setShowPriorityHelp] = useState(false);
   return (
-    <Dialog
+    <Dialog data-qs-dialog="panel"
       open={open}
       handler={onClose}
       size="lg"
@@ -805,7 +802,7 @@ function PreviewDialog({
   if (!schedule) return null;
 
   return (
-    <Dialog
+    <Dialog data-qs-dialog="panel"
       open={open}
       handler={onClose}
       size="xl"
@@ -1346,9 +1343,8 @@ function PreviewDialog({
   );
 }
 
-export default function AutoScheduleModal({
-  open,
-  onClose,
+export default function AutoScheduleContent({
+  onClose: closeModal,
   onGenerate,
   scheduleSettings,
 }) {
@@ -1433,14 +1429,12 @@ export default function AutoScheduleModal({
   }, [month, year]);
 
   useEffect(() => {
-    if (!open) return;
     fetchBaseData();
-  }, [fetchBaseData, open]);
+  }, [fetchBaseData]);
 
   useEffect(() => {
-    if (!open) return;
     fetchAvailability();
-  }, [fetchAvailability, open]);
+  }, [fetchAvailability]);
 
   useEffect(() => {
     if (!shifts.length) return;
@@ -1448,13 +1442,6 @@ export default function AutoScheduleModal({
       buildDetailedFromGeneral({ generalConfig, shifts, month, year }),
     );
   }, [generalConfig, month, shifts, year]);
-
-  const closeModal = () => {
-    setGeneratedSchedule(null);
-    setPreviewOpen(false);
-    setNotice("");
-    onClose();
-  };
 
   const resetConfig = async () => {
     const hasConfiguredDemand = Object.values(configMode === "general" ? generalConfig : detailedConfig)
@@ -1818,13 +1805,7 @@ export default function AutoScheduleModal({
   }, [configMode, detailedConfig, generalConfig, month, shifts, year]);
 
   return (
-    <Dialog
-      open={open}
-      handler={closeModal}
-      size="lg"
-      dismiss={{ outsidePress: false }}
-      className="w-[min(96vw,1180px)] overflow-hidden rounded-2xl"
-    >
+    <>
       <div className="flex max-h-[88vh] flex-col overflow-hidden bg-white font-sans">
         <div className="border-b border-blue-100 bg-gradient-to-br from-blue-50 via-white to-white px-4 py-4 sm:px-6">
           <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
@@ -2210,6 +2191,6 @@ export default function AutoScheduleModal({
         open={showDraftModal}
         onClose={() => setShowDraftModal(false)}
       />
-    </Dialog>
+    </>
   );
 }

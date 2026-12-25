@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { Option, Select } from "@material-tailwind/react/components/Select";
 import axios from "axios";
 import {
   ArrowPathIcon,
@@ -6,7 +7,6 @@ import {
   CalendarDaysIcon,
   CheckCircleIcon,
   ClockIcon,
-  FunnelIcon,
   MagnifyingGlassIcon,
   NoSymbolIcon,
   TrashIcon,
@@ -765,10 +765,9 @@ export default function ShiftSwapManagementPage() {
   };
 
   return (
-    <div className="mx-auto max-w-[1500px] space-y-5 p-4 pb-8 sm:p-6">
+    <div className="mx-auto max-w-[1500px] space-y-5 pb-8">
       <OperationalPageHeader
         title="Quản lý yêu cầu"
-        description="Theo dõi, phân loại và xử lý yêu cầu đổi ca, lịch rảnh và phản hồi lương trong một nơi."
         actions={<button
           type="button"
           onClick={fetchRequests}
@@ -782,17 +781,10 @@ export default function ShiftSwapManagementPage() {
         </button>}
       />
 
-      <div className="grid gap-5 lg:grid-cols-[330px_minmax(0,1fr)]">
-        <aside className="space-y-4 lg:sticky lg:top-4 lg:self-start">
+      <div className="grid gap-5 xl:grid-cols-[280px_minmax(0,1fr)]">
+        <aside className="space-y-4 xl:sticky xl:top-4 xl:self-start">
           <section className="rounded-xl border border-slate-200/80 bg-white p-4 shadow-sm shadow-slate-900/5">
-            <div className="mb-4 flex items-center gap-2">
-              <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-50 text-emerald-700">
-                <FunnelIcon className="h-5 w-5" />
-              </div>
-              <h2 className="text-base font-bold text-gray-950">
-                Bộ lọc yêu cầu
-              </h2>
-            </div>
+            <h2 className="mb-4 text-base font-bold text-slate-950">Bộ lọc yêu cầu</h2>
 
             <div className="relative">
               <MagnifyingGlassIcon className="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-gray-400" />
@@ -810,9 +802,9 @@ export default function ShiftSwapManagementPage() {
                   key={item.value}
                   type="button"
                   onClick={() => setGroupFilter(item.value)}
-                  className={`min-h-9 rounded px-2 text-xs font-bold transition ${
+                  className={`min-h-11 rounded px-1 text-xs font-bold transition ${
                     groupFilter === item.value
-                      ? "bg-white text-emerald-700 shadow-sm"
+                      ? "bg-white text-indigo-700 shadow-sm"
                       : "text-gray-600 hover:text-gray-950"
                   }`}
                 >
@@ -821,24 +813,33 @@ export default function ShiftSwapManagementPage() {
               ))}
             </div>
 
-            <label className="mt-5 block text-xs font-bold uppercase tracking-wide text-gray-500">
-              Trạng thái chi tiết
-            </label>
-            <div className="mt-2 max-h-48 overflow-y-auto overscroll-contain rounded-lg border border-slate-200 bg-white p-1.5 lg:max-h-56">
-              {statusOptions.map((item) => (
-                <button
-                  key={item.value}
-                  type="button"
-                  onClick={() => setStatusFilter(item.value)}
-                  className={`mb-1 flex min-h-9 w-full items-center justify-between gap-2 rounded-md px-3 py-2 text-left text-sm font-bold transition last:mb-0 ${
-                    statusFilter === item.value
-                      ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-100"
-                      : "text-gray-700 hover:bg-slate-50"
-                  }`}
-                >
-                  <span className="min-w-0 flex-1 truncate">{item.label}</span>
-                </button>
-              ))}
+            <div className="mt-4">
+              <Select
+                label="Trạng thái"
+                aria-label="Trạng thái"
+                color="indigo"
+                size="lg"
+                value={statusFilter}
+                onChange={setStatusFilter}
+                containerProps={{ className: "min-w-0" }}
+                className="bg-white text-sm font-semibold text-slate-800"
+                menuProps={{ className: "qs-status-options overflow-y-auto rounded-lg border-slate-200 bg-white p-1 shadow-lg" }}
+                selected={() => (
+                  <span className="block truncate pr-5">
+                    {statusOptions.find(item => item.value === statusFilter)?.label}
+                  </span>
+                )}
+              >
+                {statusOptions.map(item => (
+                  <Option
+                    key={item.value}
+                    value={item.value}
+                    className="min-h-11 rounded-md px-3 py-2.5 text-sm leading-5 aria-selected:bg-indigo-50 aria-selected:text-indigo-800"
+                  >
+                    {item.label}
+                  </Option>
+                ))}
+              </Select>
             </div>
 
             <div className="mt-4 grid grid-cols-2 gap-2">
@@ -850,17 +851,19 @@ export default function ShiftSwapManagementPage() {
               </label>
               <input
                 type="date"
+                aria-label="Từ ngày"
                 value={dateFromFilter}
                 max={dateToFilter || undefined}
                 onChange={(event) => handleDateFromChange(event.target.value)}
-                className="h-10 rounded-md border border-gray-300 bg-white px-3 text-sm font-bold text-gray-900 outline-none transition focus:border-blue-600"
+                className="h-11 min-w-0 w-full rounded-lg border border-gray-300 bg-white px-2 text-sm font-bold text-gray-900 outline-none transition focus:border-blue-600"
               />
               <input
                 type="date"
+                aria-label="Đến ngày"
                 value={dateToFilter}
                 min={dateFromFilter || undefined}
                 onChange={(event) => handleDateToChange(event.target.value)}
-                className="h-10 rounded-md border border-gray-300 bg-white px-3 text-sm font-bold text-gray-900 outline-none transition focus:border-blue-600"
+                className="h-11 min-w-0 w-full rounded-lg border border-gray-300 bg-white px-2 text-sm font-bold text-gray-900 outline-none transition focus:border-blue-600"
               />
             </div>
 
@@ -913,7 +916,7 @@ export default function ShiftSwapManagementPage() {
                       type="button"
                       onClick={deleteSelectedRequests}
                       disabled={selectedRequests.length === 0 || deletingId === "bulk"}
-                      className="inline-flex h-9 items-center justify-center gap-2 rounded-lg bg-red-600 px-3 text-sm font-bold text-white transition hover:bg-red-700 disabled:opacity-50"
+                      className="inline-flex h-9 items-center justify-center gap-2 rounded-lg bg-red-700 px-3 text-sm font-bold text-white transition hover:bg-red-800 disabled:opacity-50"
                     >
                       <TrashIcon className="h-4 w-4" />
                       {deletingId === "bulk" ? "Đang xóa..." : `Xóa đã chọn (${selectedRequests.length})`}
@@ -970,7 +973,7 @@ export default function ShiftSwapManagementPage() {
             ) : (
               <div
                 onScroll={handleListScroll}
-                className="max-h-[calc(100vh-220px)] min-h-[420px] overflow-y-auto overscroll-contain"
+                className="qs-list"
               >
                 <div className="divide-y divide-gray-100">
                   {visibleRequests.map((request) => {
@@ -1029,7 +1032,7 @@ export default function ShiftSwapManagementPage() {
                           <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-2">
                               {bulkDeleteMode && (
-                                <span className={`flex h-5 w-5 items-center justify-center rounded-md border transition ${isSelected ? "border-red-500 bg-red-500 text-white" : "border-slate-300 bg-white text-transparent"}`}>
+                                <span className={`flex h-5 w-5 items-center justify-center rounded-md border transition ${isSelected ? "border-red-500 bg-red-700 text-white" : "border-slate-300 bg-white text-transparent"}`}>
                                   <CheckCircleIcon className="h-4 w-4" />
                                 </span>
                               )}
@@ -1064,7 +1067,7 @@ export default function ShiftSwapManagementPage() {
                                   type="button"
                                   onClick={() => remindAvailability(request)}
                                   disabled={isBusy}
-                                  className="inline-flex h-8 items-center justify-center gap-1.5 rounded-md bg-cyan-600 px-2.5 text-xs font-bold text-white transition hover:bg-cyan-700 disabled:opacity-60"
+                                  className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg bg-indigo-600 px-2.5 text-xs font-bold text-white transition hover:bg-indigo-700 disabled:opacity-60"
                                 >
                                   <BellAlertIcon className="h-4 w-4" />
                                   {isBusy ? "Đang gửi..." : "Nhắc nhở"}
@@ -1170,7 +1173,7 @@ export default function ShiftSwapManagementPage() {
                                       )
                                     }
                                     disabled={isBusy}
-                                    className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-md bg-emerald-600 text-sm font-bold text-white transition hover:bg-emerald-700 disabled:opacity-60"
+                                    className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-indigo-600 text-sm font-bold text-white transition hover:bg-indigo-700 disabled:opacity-60"
                                   >
                                     <CheckCircleIcon className="h-5 w-5" />
                                     {isBusy ? "Đang xử lý..." : "Duyệt sửa"}
@@ -1181,7 +1184,7 @@ export default function ShiftSwapManagementPage() {
                                       respondAvailabilityEdit(request, "reject")
                                     }
                                     disabled={isBusy}
-                                    className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-md bg-red-600 text-sm font-bold text-white transition hover:bg-red-700 disabled:opacity-60"
+                                    className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-red-700 text-sm font-bold text-white transition hover:bg-red-800 disabled:opacity-60"
                                   >
                                     <XCircleIcon className="h-5 w-5" />
                                     {isBusy ? "Đang xử lý..." : "Từ chối"}
@@ -1221,7 +1224,7 @@ export default function ShiftSwapManagementPage() {
                                         respondPayrollFeedback(request, "reply")
                                       }
                                       disabled={isBusy}
-                                      className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-md bg-emerald-600 text-sm font-bold text-white transition hover:bg-emerald-700 disabled:opacity-60"
+                                      className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-indigo-600 text-sm font-bold text-white transition hover:bg-indigo-700 disabled:opacity-60"
                                     >
                                       <CheckCircleIcon className="h-5 w-5" />
                                       {isBusy ? "Đang xử lý..." : "Trả lời"}
@@ -1235,7 +1238,7 @@ export default function ShiftSwapManagementPage() {
                                         )
                                       }
                                       disabled={isBusy}
-                                      className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-md bg-red-600 text-sm font-bold text-white transition hover:bg-red-700 disabled:opacity-60"
+                                      className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-red-700 text-sm font-bold text-white transition hover:bg-red-800 disabled:opacity-60"
                                     >
                                       <XCircleIcon className="h-5 w-5" />
                                       {isBusy ? "Đang xử lý..." : "Từ chối"}
@@ -1285,7 +1288,7 @@ export default function ShiftSwapManagementPage() {
                                     className={`mt-2 inline-flex h-10 w-full items-center justify-center gap-2 rounded-md text-sm font-bold text-white transition disabled:opacity-60 ${
                                       canRevert
                                         ? "bg-violet-600 hover:bg-violet-700"
-                                        : "bg-red-600 hover:bg-red-700"
+                                        : "bg-red-700 hover:bg-red-800"
                                     }`}
                                   >
                                     {canRevert ? (

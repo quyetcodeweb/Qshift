@@ -1,19 +1,18 @@
-import { StrictMode } from "react";
+import { StrictMode, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 import "./index.css";
 import App from "./App.jsx";
-import { ThemeProvider } from "@material-tailwind/react";
 import AppPopupProvider from "./components/AppPopupProvider.jsx";
 
 createRoot(document.getElementById("root")).render(
   <StrictMode>
-    <ThemeProvider>
-      <AppPopupProvider>
-        <BrowserRouter>
+    <AppPopupProvider>
+      <BrowserRouter>
+        <Suspense fallback={<p role="status" className="p-6 text-sm text-slate-600">Đang tải…</p>}>
           <App />
-        </BrowserRouter>
-      </AppPopupProvider>
-    </ThemeProvider>
+        </Suspense>
+      </BrowserRouter>
+    </AppPopupProvider>
   </StrictMode>,
 );

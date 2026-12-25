@@ -1,17 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import axios from "axios";
 import { useLocation } from "react-router-dom";
-import {
-  Button,
-  Card,
-  Dialog,
-  DialogBody,
-  DialogHeader,
-  Option,
-  Select,
-  Spinner,
-  Typography,
-} from "@material-tailwind/react";
+import { Button } from "@material-tailwind/react/components/Button";
+import { Card } from "@material-tailwind/react/components/Card";
+import { Dialog, DialogBody, DialogHeader } from "../components/Dialog";
+import { Option, Select } from "@material-tailwind/react/components/Select";
+import { Spinner } from "@material-tailwind/react/components/Spinner";
+import { Typography } from "@material-tailwind/react/components/Typography";
 import {
   CalendarDaysIcon,
   CheckCircleIcon,
@@ -510,39 +505,20 @@ export default function AvailabilityPage() {
     );
   }
 
-  if (isEmployee && !canEmployeeFill) {
+  if (isEmployee && (!canEmployeeFill || (isLockedAfterSubmit && !isWithinReviewWindow))) {
     return (
-      <div className="mx-auto max-w-5xl p-4 sm:p-6">
-        <Card className="rounded-md border border-gray-200 bg-white p-6 shadow-sm">
+      <div className="mx-auto max-w-[1500px] space-y-5">
+        <OperationalPageHeader title="Thời gian rảnh" />
+        <Card className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
           <div className="flex items-start gap-3">
-            <InformationCircleIcon className="mt-0.5 h-6 w-6 shrink-0 text-blue-600" />
+            <InformationCircleIcon className="h-6 w-6 shrink-0 text-indigo-600" />
             <div>
-              <Typography variant="h5" className="font-bold text-gray-950">
-                Thời gian rảnh
-              </Typography>
-              <Typography className="mt-2 text-sm leading-6 text-gray-600">
-                Mục này chỉ mở khi admin gửi yêu cầu điền lịch rảnh. Vui lòng kiểm tra thông báo và nhấn OK để bắt đầu.
-              </Typography>
-            </div>
-          </div>
-        </Card>
-      </div>
-    );
-  }
-
-  if (isEmployee && isLockedAfterSubmit && !isWithinReviewWindow) {
-    return (
-      <div className="mx-auto max-w-5xl p-4 sm:p-6">
-        <Card className="rounded-md border border-gray-200 bg-white p-6 shadow-sm">
-          <div className="flex items-start gap-3">
-            <InformationCircleIcon className="mt-0.5 h-6 w-6 shrink-0 text-blue-600" />
-            <div>
-              <Typography variant="h5" className="font-bold text-gray-950">
-                Thời gian rảnh
-              </Typography>
-              <Typography className="mt-2 text-sm leading-6 text-gray-600">
-                Mục này chỉ mở khi admin gửi yêu cầu điền lịch rảnh. Vui lòng kiểm tra thông báo và nhấn OK để bắt đầu.
-              </Typography>
+              <h2 className="font-bold text-slate-950">
+                {isLockedAfterSubmit ? "Đã hết thời gian chỉnh sửa" : "Chưa mở đăng ký"}
+              </h2>
+              <p className="mt-1 text-sm leading-6 text-slate-600">
+                Khi quản trị viên gửi yêu cầu mới, hãy mở Thông báo và nhấn OK để điền lịch rảnh.
+              </p>
             </div>
           </div>
         </Card>
@@ -551,14 +527,13 @@ export default function AvailabilityPage() {
   }
 
   return (
-    <div className="mx-auto max-w-[1500px] space-y-5 p-4 sm:p-6">
+    <div className="mx-auto max-w-[1500px] space-y-5">
       <OperationalPageHeader
         title="Thời gian rảnh"
-        description="Theo dõi và cập nhật khả năng làm việc để lịch được xếp chính xác hơn."
         actions={<button
           type="button"
           onClick={() => setHelpOpen(true)}
-          className="flex h-10 w-10 items-center justify-center rounded-md border border-gray-200 bg-white text-gray-700 shadow-sm transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700"
+          className="qs-icon-button flex items-center justify-center border border-slate-200 bg-white text-slate-700 hover:bg-indigo-50 hover:text-indigo-700"
           aria-label="Chú thích chức năng"
         >
           <QuestionMarkCircleIcon className="h-6 w-6" />
@@ -745,7 +720,7 @@ export default function AvailabilityPage() {
                 <Button
                   onClick={() => sendFillRequest("all")}
                   disabled={Boolean(sendingFillRequest)}
-                  className="flex h-11 w-full items-center justify-center gap-2 rounded-lg !bg-green-600 normal-case !text-white shadow-none hover:!bg-green-700 hover:shadow-none disabled:!bg-green-300"
+                  className="flex h-11 w-full items-center justify-center gap-2 rounded-lg !bg-indigo-600 normal-case !text-white shadow-none hover:!bg-indigo-700 hover:shadow-none disabled:!bg-slate-200 disabled:!text-slate-600"
                 >
                   {sendingFillRequest === "all" ? (
                     <Spinner className="h-4 w-4" />
@@ -759,7 +734,7 @@ export default function AvailabilityPage() {
           </div>
         </Card>
 
-        <Card className="flex h-[calc(100vh-170px)] min-h-[560px] flex-col overflow-hidden rounded-md border border-gray-200 bg-white shadow-sm max-lg:h-[680px]">
+        <Card className="flex h-[clamp(20rem,70dvh,50rem)] flex-col overflow-hidden rounded-md border border-gray-200 bg-white shadow-sm max-lg:h-[min(42rem,70dvh)]">
           <div className="flex flex-col gap-3 border-b border-gray-100 p-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <Typography variant="h6" className="font-bold text-gray-950">
@@ -797,7 +772,7 @@ export default function AvailabilityPage() {
               <Button
                 onClick={handleSave}
                 disabled={!employeeId || loading || !canEditGrid || (!isEmployee && !hasChanged)}
-                className="flex items-center justify-center gap-2 rounded-md bg-green-600 px-4 py-2.5 normal-case text-white disabled:opacity-50"
+                className="flex items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 normal-case text-white disabled:opacity-50"
               >
                 <CheckCircleIcon className="h-5 w-5" />
                 Lưu lịch rảnh
@@ -886,8 +861,8 @@ export default function AvailabilityPage() {
         </Card>
       </div>
 
-      <Dialog open={helpOpen} handler={() => setHelpOpen(false)} size="md">
-        <DialogHeader className="border-b border-gray-100">
+      <Dialog data-qs-dialog="panel" open={helpOpen} handler={() => setHelpOpen(false)} size="md">
+        <DialogHeader data-qs-dialog="header" className="border-b border-gray-100">
           <div className="flex w-full items-center justify-between gap-3">
             <Typography variant="h5" className="font-bold text-gray-950">
               Chú thích thời gian rảnh
@@ -897,7 +872,7 @@ export default function AvailabilityPage() {
             </button>
           </div>
         </DialogHeader>
-        <DialogBody className="space-y-3">
+        <DialogBody data-qs-dialog="body" className="space-y-3">
           <div className="rounded-md bg-gray-50 p-3 text-sm leading-6 text-gray-700">
             Admin chọn nhân viên, tháng và năm để xem hoặc chỉnh lịch rảnh. Nút gửi yêu cầu sẽ thông báo nhân viên điền lịch rảnh cho tháng đang chọn.
           </div>

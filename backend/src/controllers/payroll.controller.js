@@ -237,6 +237,8 @@ async function buildPayrollDetails({ employeeId, startDate, endDate, settings })
       penalty_amount: Number(row.penalty_amount || 0),
       adjustment_notes: row.adjustment_notes || "",
       payroll_status: status,
+      is_started: isStarted,
+      is_ended: isEnded,
       is_payable: isPayable,
       is_resolved: Boolean(row.resolution_action),
       needs_resolution:

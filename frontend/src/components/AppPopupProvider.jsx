@@ -1,19 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AnimatePresence, motion as Motion } from "motion/react";
-import {
-  AlertTriangle,
-  ArrowRight,
-  Bell,
-  CheckCircle2,
-  Info,
-  ShieldCheck,
-  Sparkles,
-  X,
-  XCircle,
-} from "lucide-react";
+import { usePopupMotion } from "./usePopupMotion";
+import { PopupPanel, PopupOverlay } from "./Popup";
+import { forwardRef, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AnimatePresence, motion as Motion, useReducedMotion } from "motion/react";
+import { ExclamationTriangleIcon as AlertTriangle, BellIcon as Bell, CheckCircleIcon as CheckCircle2, InformationCircleIcon as Info, XMarkIcon as X, XCircleIcon as XCircle } from "@heroicons/react/24/outline";
+import Button from "./Button";
 
 const DEFAULT_DURATION = 5200;
-const MAX_TOASTS = 5;
+
 
 const typeConfig = {
   success: {
@@ -23,7 +16,6 @@ const typeConfig = {
     accentSoft: "#ecfdf5",
     accentBorder: "#a7f3d0",
     accentText: "#047857",
-    accentTrack: "#d1fae5",
   },
   error: {
     icon: XCircle,
@@ -32,7 +24,6 @@ const typeConfig = {
     accentSoft: "#fef2f2",
     accentBorder: "#fecaca",
     accentText: "#b91c1c",
-    accentTrack: "#fee2e2",
   },
   warning: {
     icon: AlertTriangle,
@@ -41,7 +32,6 @@ const typeConfig = {
     accentSoft: "#fffbeb",
     accentBorder: "#fde68a",
     accentText: "#b45309",
-    accentTrack: "#fef3c7",
   },
   info: {
     icon: Info,
@@ -50,7 +40,6 @@ const typeConfig = {
     accentSoft: "#f0f9ff",
     accentBorder: "#bae6fd",
     accentText: "#0369a1",
-    accentTrack: "#e0f2fe",
   },
   default: {
     icon: Bell,
@@ -59,7 +48,6 @@ const typeConfig = {
     accentSoft: "#f5f3ff",
     accentBorder: "#ddd6fe",
     accentText: "#6d28d9",
-    accentTrack: "#ede9fe",
   },
 };
 
@@ -127,102 +115,93 @@ function normalizeConfirm(input) {
   };
 }
 
-function NotificationItem({ toast, onDismiss }) {
+const NotificationItem = forwardRef(function NotificationItem({ toast, onDismiss }, ref) {
   const cfg = typeConfig[toast.type] || typeConfig.default;
   const Icon = cfg.icon;
-  const [progress, setProgress] = useState(100);
+  const track = useRef(null);
+  const reduced = useReducedMotion();
+  const animation = usePopupMotion("right");
+  const persistent = toast.type === "error" && toast.action?.label;
 
   useEffect(() => {
-    const start = Date.now();
+    if (persistent) return;
+    const bar = track.current;
+    const card = bar.closest("[data-toast]");
     const duration = Math.max(toast.duration || DEFAULT_DURATION, 800);
-    const interval = window.setInterval(() => {
-      const elapsed = Date.now() - start;
-      const remaining = Math.max(0, 100 - (elapsed / duration) * 100);
-      setProgress(remaining);
-      if (remaining <= 0) window.clearInterval(interval);
-    }, 24);
-    const timer = window.setTimeout(() => onDismiss(toast.id), duration);
-
-    return () => {
-      window.clearInterval(interval);
-      window.clearTimeout(timer);
+    if (!bar.animate) {
+      const timer = window.setTimeout(() => onDismiss(toast.id), duration);
+      return () => window.clearTimeout(timer);
+    }
+    const animation = bar.animate(
+      [{ transform: "scaleX(1)" }, { transform: "scaleX(0)" }],
+      { duration, fill: "forwards" },
+    );
+    animation.onfinish = () => onDismiss(toast.id);
+    const sync = () => {
+      if (document.hidden || card.matches(":focus-within") ||
+          (window.matchMedia("(hover: hover)").matches && card.matches(":hover"))) {
+        animation.pause();
+      } else if (animation.playState === "paused") {
+        animation.play();
+      }
     };
-  }, [onDismiss, toast.duration, toast.id]);
+    const events = ["mouseenter", "mouseleave", "focusin", "focusout"];
+    events.forEach(event => card.addEventListener(event, sync));
+    document.addEventListener("visibilitychange", sync);
+    sync();
+    return () => {
+      animation.onfinish = null;
+      animation.cancel();
+      events.forEach(event => card.removeEventListener(event, sync));
+      document.removeEventListener("visibilitychange", sync);
+    };
+  }, [onDismiss, persistent, toast.duration, toast.id]);
 
   return (
     <Motion.div
-      layout
-      initial={{ opacity: 0, y: -16, scale: 0.96 }}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      exit={{ opacity: 0, y: -8, scale: 0.96, transition: { duration: 0.16 } }}
-      transition={{ type: "spring", stiffness: 430, damping: 34 }}
-      className="w-full max-w-[380px] overflow-hidden rounded-2xl border bg-white shadow-xl shadow-slate-950/10"
-      style={{ borderColor: cfg.accentBorder }}
-      role="status"
+      ref={ref}
+      data-toast
+      layout={reduced ? false : "position"}
+      {...animation}
+      className="pointer-events-auto relative w-full overflow-hidden rounded-xl border border-slate-200 bg-white shadow-lg shadow-slate-900/10"
+      role={toast.type === "error" ? "alert" : "status"}
     >
-      <div className="flex gap-3 px-4 pb-3 pt-4">
-        <div
-          className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl"
-          style={{ backgroundColor: cfg.accentSoft }}
-        >
-          <Icon className="h-5 w-5" style={{ color: cfg.accent }} />
-        </div>
-
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <p className="min-w-0 truncate text-sm font-bold leading-snug text-slate-950">
-              {toast.title}
-            </p>
-            <span
-              className="rounded-full px-2 py-0.5 text-[10px] font-black"
-              style={{ backgroundColor: cfg.accentSoft, color: cfg.accentText }}
-            >
-              {cfg.label}
-            </span>
-          </div>
-          {toast.message && (
-            <p className="mt-1 whitespace-pre-line text-xs font-medium leading-5 text-slate-500">
-              {toast.message}
-            </p>
+      <div className="flex items-start gap-3 py-2 pl-4 pr-2">
+        <Icon className="mt-2.5 h-5 w-5 shrink-0" style={{ color: cfg.accentText }} aria-hidden="true" />
+        <div className="min-w-0 flex-1 py-2 text-sm [overflow-wrap:anywhere]">
+          <p className="font-bold text-slate-950">{toast.title}</p>
+          {toast.message && toast.message !== toast.title && (
+            <p className="mt-1 whitespace-pre-line text-slate-600">{toast.message}</p>
           )}
           {toast.action?.label && (
-            <button
-              type="button"
-              onClick={toast.action.onClick}
-              className="mt-2.5 inline-flex items-center gap-1 text-xs font-black transition hover:opacity-75"
-              style={{ color: cfg.accentText }}
-            >
+            <button type="button" onClick={toast.action.onClick} className="min-h-11 font-semibold text-indigo-700 hover:underline">
               {toast.action.label}
-              <ArrowRight className="h-3.5 w-3.5" />
             </button>
           )}
         </div>
-
-        <button
-          type="button"
-          onClick={() => onDismiss(toast.id)}
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
-          aria-label="Đóng thông báo"
-        >
-          <X className="h-4 w-4" />
+        <button type="button" onClick={() => onDismiss(toast.id)} aria-label="Đóng thông báo"
+          className="grid h-11 w-11 shrink-0 place-items-center rounded-lg text-slate-500 hover:bg-slate-100">
+          <X className="h-5 w-5" />
         </button>
       </div>
-
-      <div className="h-[3px] w-full" style={{ backgroundColor: cfg.accentTrack }}>
-        <Motion.div
-          className="h-full rounded-full"
-          style={{ width: `${progress}%`, backgroundColor: cfg.accent }}
-        />
-      </div>
+      {!persistent && <div aria-hidden="true" ref={track} className="h-0.5 origin-left motion-reduce:invisible" style={{ background: cfg.accent }} />}
     </Motion.div>
   );
-}
+});
 
 function NotificationStack({ toasts, onDismiss }) {
+  const [limit, setLimit] = useState(() => window.innerWidth < 640 ? 2 : 3);
+  useEffect(() => {
+    const query = window.matchMedia("(max-width: 639px)");
+    const update = () => setLimit(query.matches ? 2 : 3);
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
+
   return (
-    <div className="fixed right-3 top-3 z-[10000] flex w-[calc(100vw-1.5rem)] max-w-[380px] flex-col items-end gap-2.5 sm:right-4 sm:top-4 sm:w-auto">
+    <div className="pointer-events-none fixed right-3 top-3 z-[10002] flex w-[calc(100vw-1.5rem)] max-w-[380px] flex-col gap-2 sm:right-4 sm:top-4">
       <AnimatePresence mode="popLayout">
-        {toasts.map((toast) => (
+        {toasts.slice(0, limit).map(toast => (
           <NotificationItem key={toast.id} toast={toast} onDismiss={onDismiss} />
         ))}
       </AnimatePresence>
@@ -232,23 +211,15 @@ function NotificationStack({ toasts, onDismiss }) {
 
 function ConfirmDialog({ confirm, onClose }) {
   const cfg = typeConfig[confirm?.type] || typeConfig.warning;
-  const Icon = confirm?.type === "warning" ? Sparkles : ShieldCheck;
+  const Icon = cfg.icon;
 
   return (
     <AnimatePresence>
       {confirm && (
-        <Motion.div
-          className="fixed inset-0 z-[10001] flex items-end justify-center bg-slate-950/35 p-3 backdrop-blur-sm sm:items-center"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.18 }}
+        <PopupOverlay
+          className="qs-overlay fixed inset-0 z-[10001] flex items-end justify-center bg-slate-950/35 p-3 backdrop-blur-sm sm:items-center"
         >
-          <Motion.div
-            initial={{ opacity: 0, y: 18, scale: 0.96 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 12, scale: 0.97 }}
-            transition={{ type: "spring", stiffness: 360, damping: 30 }}
+          <PopupPanel
             className="w-full max-w-md overflow-hidden rounded-2xl border bg-white shadow-2xl shadow-slate-950/20"
             style={{ borderColor: cfg.accentBorder }}
           >
@@ -276,24 +247,13 @@ function ConfirmDialog({ confirm, onClose }) {
             </div>
 
             <div className="flex flex-col-reverse gap-2 border-t border-slate-100 bg-slate-50/70 p-4 sm:flex-row sm:justify-end">
-              <button
-                type="button"
-                onClick={() => onClose(false)}
-                className="inline-flex h-10 items-center justify-center rounded-xl border border-slate-200 bg-white px-4 text-sm font-black text-slate-700 transition hover:bg-slate-50"
-              >
-                {confirm.cancelText}
-              </button>
-              <button
-                type="button"
-                onClick={() => onClose(true)}
-                className="inline-flex h-10 items-center justify-center rounded-xl px-4 text-sm font-black text-white transition hover:brightness-95"
-                style={{ backgroundColor: cfg.accent }}
-              >
+              <Button variant="secondary" onClick={() => onClose(false)}>{confirm.cancelText}</Button>
+              <Button variant={confirm.type === "error" || /xóa|từ chối/i.test(confirm.confirmText) ? "danger" : "primary"} onClick={() => onClose(true)}>
                 {confirm.confirmText}
-              </button>
+              </Button>
             </div>
-          </Motion.div>
-        </Motion.div>
+          </PopupPanel>
+        </PopupOverlay>
       )}
     </AnimatePresence>
   );
@@ -310,7 +270,10 @@ export default function AppPopupProvider({ children }) {
 
   const pushToast = useCallback((input) => {
     const nextToast = normalizeToast(input);
-    setToasts((current) => [...current.slice(-(MAX_TOASTS - 1)), nextToast]);
+    setToasts(current => current.some(t => t.id === nextToast.id || (
+      !t.action && !nextToast.action && t.type === nextToast.type &&
+      t.title === nextToast.title && t.message === nextToast.message
+    )) ? current : [...current, nextToast]);
     return nextToast.id;
   }, []);
 

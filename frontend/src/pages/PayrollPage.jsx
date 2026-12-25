@@ -1,3 +1,6 @@
+import { AnimatePresence } from "motion/react";
+import { PopupOverlay, PopupPanel } from "../components/Popup";
+import Button from "../components/Button";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import axios from "axios";
 import {
@@ -13,7 +16,6 @@ import {
   GiftIcon,
   MagnifyingGlassIcon,
   PaperAirplaneIcon,
-  ReceiptPercentIcon,
   Squares2X2Icon,
   UserCircleIcon,
   XMarkIcon,
@@ -155,47 +157,8 @@ function StatCard({ icon: Icon, label, value, sub, tone = "gray" }) {
   );
 }
 
-function ActionButton({
-  children,
-  onClick,
-  disabled,
-  variant = "primary",
-  type = "button",
-}) {
-  const styles = {
-    primary: {
-      backgroundColor: "#1d4ed8",
-      color: "#ffffff",
-      borderColor: "#1d4ed8",
-    },
-    cyan: {
-      backgroundColor: "#0369a1",
-      color: "#ffffff",
-      borderColor: "#0891b2",
-    },
-    emerald: {
-      backgroundColor: "#059669",
-      color: "#ffffff",
-      borderColor: "#059669",
-    },
-    outline: {
-      backgroundColor: "#ffffff",
-      color: "#374151",
-      borderColor: "#d1d5db",
-    },
-  };
-
-  return (
-    <button
-      type={type}
-      onClick={onClick}
-      disabled={disabled}
-      style={styles[variant] || styles.primary}
-      className="inline-flex items-center justify-center gap-2 rounded-xl border px-4 py-3 text-sm font-bold transition hover:-translate-y-0.5 hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-60"
-    >
-      {children}
-    </button>
-  );
+function ActionButton({ variant, ...props }) {
+  return <Button variant={variant === "outline" ? "secondary" : "primary"} {...props} />;
 }
 
 function EmployeePicker({ employees, value, onChange }) {
@@ -279,7 +242,7 @@ function SummaryTable({ rows, isAdmin }) {
   }
 
   return (
-    <div className="max-h-[34rem] overflow-auto overscroll-contain">
+    <div className="qs-list">
       <table className="w-full min-w-[1080px] text-left">
         <thead>
           <tr className="sticky top-0 z-10 border-b border-slate-200 bg-slate-50 text-xs font-bold uppercase text-slate-500">
@@ -366,7 +329,7 @@ function DetailList({ details, isAdmin, onResolve }) {
   }
 
   return (
-    <div className="max-h-[34rem] overflow-auto overscroll-contain">
+    <div className="qs-list">
       <table className="w-full min-w-[1160px] text-left">
         <thead>
           <tr className="sticky top-0 z-10 border-b border-slate-200 bg-slate-50 text-xs font-bold uppercase text-slate-500">
@@ -443,7 +406,7 @@ function DetailList({ details, isAdmin, onResolve }) {
                       <button
                         type="button"
                         onClick={() => onResolve(detail)}
-                        className="rounded-md bg-cyan-600 px-3 py-2 text-xs font-black text-white hover:bg-cyan-700"
+                        className="rounded-lg bg-indigo-600 px-3 py-2 text-xs font-black text-white hover:bg-indigo-700"
                       >
                         Xử lý
                       </button>
@@ -551,28 +514,33 @@ function BulkResolveList({ details, selectedIds, onToggle, onSelectAll, onUndo }
 }
 
 function Modal({ open, title, onClose, children, footer }) {
-  if (!open) return null;
+
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/40 p-3 backdrop-blur-sm sm:items-center">
-      <div className="w-full max-w-2xl rounded-lg bg-white shadow-2xl">
-        <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
-          <h2 className="text-lg font-black text-slate-950">{title}</h2>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-md p-2 text-slate-500 hover:bg-slate-100"
-          >
-            <XMarkIcon className="h-5 w-5" />
-          </button>
-        </div>
-        <div className="max-h-[70vh] overflow-y-auto px-5 py-4">{children}</div>
-        {footer && (
-          <div className="flex justify-end gap-2 border-t border-slate-100 px-5 py-4">
-            {footer}
-          </div>
-        )}
-      </div>
-    </div>
+    <AnimatePresence>
+      {open && (
+        <PopupOverlay className="qs-overlay fixed inset-0 z-50 flex items-end justify-center bg-slate-950/40 p-3 backdrop-blur-sm sm:items-center">
+          <PopupPanel role="dialog" aria-modal="true" aria-label={title} className="flex w-full max-w-2xl flex-col rounded-lg bg-white shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
+              <h2 className="text-lg font-black text-slate-950">{title}</h2>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Đóng"
+                className="rounded-md p-2 text-slate-500 hover:bg-slate-100"
+              >
+                <XMarkIcon className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="min-h-0 overflow-y-auto px-5 py-4">{children}</div>
+            {footer && (
+              <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-slate-200 bg-slate-50 px-5 py-4">
+                {footer}
+              </div>
+            )}
+          </PopupPanel>
+        </PopupOverlay>
+      )}
+    </AnimatePresence>
   );
 }
 
@@ -582,10 +550,11 @@ export default function PayrollPage() {
   const location = useLocation();
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState(getTabFromSearch(location.search));
+  const review = isAdmin && location.state?.review;
   const [filters, setFilters] = useState({
-    employee_id: "all",
-    startDate: "",
-    endDate: "",
+    employee_id: review?.employeeId || "all",
+    startDate: review?.date || "",
+    endDate: review?.date || "",
   });
   const [settings, setSettings] = useState({ calculation_mode: "attendance" });
   const [employees, setEmployees] = useState([]);
@@ -938,11 +907,9 @@ export default function PayrollPage() {
   return (
     <div
       className="mx-auto max-w-[1500px] space-y-5 pb-6"
-      style={{ fontFamily: '"Segoe UI", Arial, Tahoma, sans-serif' }}
     >
       <OperationalPageHeader
-        title="Tính lương"
-        description="Nắm lương tạm tính, chấm công bất thường và các khoản điều chỉnh trong cùng một không gian làm việc."
+        title={isAdmin ? "Tính lương" : "Lương của tôi"}
         actions={
           <div className="flex flex-wrap gap-2">
             {isAdmin && (
@@ -951,7 +918,7 @@ export default function PayrollPage() {
                   <ArrowDownTrayIcon className="h-5 w-5" />
                   Xuất CSV
                 </ActionButton>
-                <ActionButton onClick={() => setAdjustOpen(true)} variant="emerald">
+                <ActionButton onClick={() => setAdjustOpen(true)}>
                   <GiftIcon className="h-5 w-5" />
                   Thưởng/phạt
                 </ActionButton>
@@ -962,29 +929,25 @@ export default function PayrollPage() {
               </>
             )}
             {!isAdmin && (
-              <ActionButton onClick={() => setFeedbackOpen(true)} variant="cyan">
+              <ActionButton onClick={() => setFeedbackOpen(true)}>
                 <PaperAirplaneIcon className="h-5 w-5" />
                 Phản hồi lương
               </ActionButton>
             )}
-            <ActionButton onClick={fetchPayroll} disabled={loading} variant="primary">
+            <ActionButton onClick={fetchPayroll} disabled={loading} variant="outline">
               <ArrowPathIcon className={`h-5 w-5 ${loading ? "animate-spin" : ""}`} />
               Làm mới
             </ActionButton>
           </div>
         }
-      >
-        <div className="mt-3 inline-flex items-center gap-2 rounded-full border border-sky-100 bg-sky-50 px-3 py-1.5 text-xs font-bold text-sky-700">
-          <ReceiptPercentIcon className="h-4 w-4" />
-          {modeText}
-        </div>
-      </OperationalPageHeader>
+      />
+
 
       <section className="rounded-2xl border border-gray-200 bg-white p-4 shadow-[0_12px_32px_rgba(15,23,42,0.05)] sm:p-5">
         <div className="mb-4 flex flex-col gap-3 border-b border-gray-100 pb-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h2 className="font-black text-gray-950">Kỳ lương cần xem</h2>
-            <p className="mt-1 text-sm text-gray-500">Lọc dữ liệu trước khi xử lý, so sánh hoặc xuất bảng tổng hợp.</p>
+            <p className="mt-1 text-sm font-medium text-slate-600">{modeText}</p>
           </div>
           <div className="flex flex-wrap gap-2">
             <button type="button" onClick={() => applyMonth(0)} className="rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs font-bold text-gray-700 transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700">Tháng này</button>
@@ -1198,7 +1161,7 @@ export default function PayrollPage() {
             <button
               type="button"
               onClick={saveSettings}
-              className="rounded-md bg-green-600 px-4 py-2 text-sm font-bold text-white"
+              className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-bold text-white"
             >
               Lưu
             </button>
@@ -1254,7 +1217,7 @@ export default function PayrollPage() {
             <button
               type="button"
               onClick={saveResolution}
-              className="rounded-md bg-cyan-600 px-4 py-2 text-sm font-bold text-white"
+              className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-bold text-white"
             >
               Lưu xử lý
             </button>
@@ -1273,7 +1236,7 @@ export default function PayrollPage() {
             onClick={() =>
               setResolveForm((prev) => ({ ...prev, action: "PAY" }))
             }
-            className={`rounded-lg border p-3 text-sm font-black ${resolveForm.action === "PAY" ? "border-emerald-600 bg-green-500 text-white" : "border-slate-200 text-slate-600"}`}
+            className={`rounded-lg border p-3 text-sm font-black ${resolveForm.action === "PAY" ? "border-emerald-600 bg-indigo-600 text-white" : "border-slate-200 text-slate-600"}`}
           >
             Tính lương
           </button>
@@ -1347,7 +1310,7 @@ export default function PayrollPage() {
             <button
               type="button"
               onClick={saveAdjustment}
-              className="rounded-md bg-green-500 px-4 py-2 text-sm font-bold text-white"
+              className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-bold text-white"
             >
               Lưu
             </button>
@@ -1460,7 +1423,7 @@ export default function PayrollPage() {
             <button
               type="button"
               onClick={submitFeedback}
-              className="rounded-md bg-cyan-600 px-4 py-2 text-sm font-bold text-white"
+              className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-bold text-white"
             >
               Gửi
             </button>

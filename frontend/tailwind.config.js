@@ -1,51 +1,23 @@
 import withMT from "@material-tailwind/react/utils/withMT";
-import defaultTheme from "tailwindcss/defaultTheme";
+import colors from "tailwindcss/colors";
 
-const safeColors = [
-  "gray",
-  "slate",
-  "red",
-  "orange",
-  "amber",
-  "yellow",
-  "green",
-  "emerald",
-  "blue",
-  "cyan",
-  "violet",
-  "purple",
+const palettes = [
+  "slate", "gray", "zinc", "neutral", "stone", "rose", "red", "orange", "amber",
+  "yellow", "lime", "green", "emerald", "teal", "cyan", "sky", "blue", "indigo",
+  "violet", "purple", "fuchsia", "pink",
 ];
-const safeShades = ["50", "100", "200", "300", "400", "500", "600", "700", "800", "900", "950"];
 
 export default withMT({
-  content: [
-    "./index.html",
-    "./src/**/*.{js,ts,jsx,tsx}",
-  ],
-  safelist: safeColors.flatMap((color) => [
-    ...safeShades.flatMap((shade) => [
-      `bg-${color}-${shade}`,
-      `text-${color}-${shade}`,
-      `border-${color}-${shade}`,
-      `ring-${color}-${shade}`,
-      `border-l-${color}-${shade}`,
-      `hover:bg-${color}-${shade}`,
-      `hover:text-${color}-${shade}`,
-      `hover:border-${color}-${shade}`,
-    ]),
-  ]),
+  content: ["./index.html", "./src/**/*.{js,ts,jsx,tsx}"],
   theme: {
     extend: {
-      fontFamily: {
-        sans: [
-          "Inter",
-          "Segoe UI",
-          "Arial",
-          "Tahoma",
-          ...defaultTheme.fontFamily.sans,
-        ],
+      // Keep Material aliases while restoring Tailwind's missing palettes and shades.
+      colors: {
+        ...Object.fromEntries(palettes.map(name => [name, colors[name]])),
+        gray: colors.slate,
       },
+      fontFamily: { sans: ["var(--qs-font)"], body: ["var(--qs-font)"] },
+      borderRadius: { "2xl": "0.75rem", "3xl": "0.875rem" },
     },
   },
-  plugins: [],
 });

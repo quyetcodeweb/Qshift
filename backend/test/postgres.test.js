@@ -168,12 +168,15 @@ test("Qshift API with an isolated PostgreSQL schema", async t => {
   await api("/payroll/settings","PUT",{calculation_mode:"shift"});
   await api("/payroll/adjustments","POST",{...shift,type:"BONUS",amount:100});
   await api("/payroll/resolve/"+published.schedule_id,"POST",{action:"PAY"});
-  assert.equal((await api("/payroll/summary"+filter,"GET",undefined,alice)).details.length,1);
+  const summary = await api("/payroll/summary"+filter,"GET",undefined,alice);
+  assert.equal(summary.details.length, 1);
+  assert.equal(typeof summary.details[0].is_started, "boolean");
+  assert.equal(typeof summary.details[0].is_ended, "boolean");
   const feedback = await api("/payroll/feedback","POST",{subject:"Test",content:"Question"},alice);
   await api(`/payroll/feedback/${feedback.feedback_id}/respond`,"POST",{reply:"Test"});
   await api("/notifications/read-all","PATCH",{});
   assert.ok((await api("/notifications?limit=10")).length);
-  await api("/ai/schedule-analysis","POST",period);
+  assert.equal((await fetch(base + "/ai/schedule-analysis", { method: "POST", headers: { Authorization: "Bearer " + admin } })).status, 404);
   await api("/ai/manager-chat","POST",{...period,message:"Today"});
   await api("/ai/employee-chat","POST",{message:"Today"},alice);
   await query("SELECT 1"); // Also detect SQL errors caught by optional AI queries.

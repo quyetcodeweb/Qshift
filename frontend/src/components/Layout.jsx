@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { AnimatePresence } from "motion/react";
+import { PopupOverlay, PopupPanel } from "./Popup";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, Outlet, useLocation } from "react-router-dom";
 import {
   BellIcon,
@@ -71,99 +73,102 @@ function MobileMoreSheet({
   onChangePassword,
   onLogout,
 }) {
-  if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 md:hidden" role="presentation">
-      <button
-        type="button"
-        className="absolute inset-0 h-full w-full bg-slate-950/35 backdrop-blur-[1px]"
-        onClick={onClose}
-        aria-label="Đóng menu"
-      />
-      <section
-        className="absolute inset-x-0 bottom-0 max-h-[78dvh] overflow-y-auto rounded-t-2xl bg-white px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3 shadow-2xl"
-        role="dialog"
-        aria-modal="true"
-        aria-label="Thêm điều hướng"
-      >
-        <div className="mx-auto h-1.5 w-11 rounded-full bg-slate-200" />
-        <div className="mt-4 flex items-center justify-between">
-          <h2 className="text-base font-bold text-slate-950">Thêm</h2>
+    <AnimatePresence>
+      {open && (
+        <PopupOverlay className="fixed inset-0 z-50 lg:hidden" role="presentation">
           <button
             type="button"
+            className="absolute inset-0 h-full w-full bg-slate-950/35 backdrop-blur-[1px]"
             onClick={onClose}
-            className="flex h-11 w-11 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100"
             aria-label="Đóng menu"
+          />
+          <PopupPanel as="section"
+            className="absolute inset-x-0 bottom-0 max-h-[78dvh] overflow-y-auto rounded-t-2xl bg-white px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3 shadow-2xl"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Thêm điều hướng"
           >
-            <XMarkIcon className="h-5 w-5" />
-          </button>
-        </div>
-        <nav className="mt-3 space-y-5" aria-label="Điều hướng bổ sung">
-          {navigation.map((section) => (
-            <div key={section.label}>
-              <p className="mb-2 text-xs font-bold uppercase tracking-[0.1em] text-slate-400">
-                {section.label}
-              </p>
-              <div className="grid grid-cols-2 gap-2">
-                {section.items.map((item) => {
-                  const Icon = item.icon;
-                  const active = isItemActive(item, pathname);
-                  return (
-                    <Link
-                      key={item.to}
-                      to={item.to}
-                      onClick={onClose}
-                      className={`flex min-h-12 items-center gap-2 rounded-xl border px-3 text-sm font-semibold ${
-                        active
-                          ? "border-indigo-200 bg-indigo-50 text-indigo-700"
-                          : "border-slate-200 text-slate-700"
-                      }`}
-                    >
-                      <Icon className="h-5 w-5" />
-                      {item.label}
-                    </Link>
-                  );
-                })}
-              </div>
-            </div>
-          ))}
-          <div className="border-t border-slate-200 pt-4">
-            <Link
-              to={NOTIFICATIONS_ITEM.to}
-              onClick={onClose}
-              className="flex min-h-12 items-center justify-between rounded-xl border border-slate-200 px-3 text-sm font-semibold text-slate-700"
-            >
-              <span className="flex items-center gap-2">
-                <BellIcon className="h-5 w-5" /> Thông báo
-              </span>
-              {notificationCount > 0 && (
-                <span className="rounded-full bg-indigo-600 px-2 py-0.5 text-xs text-white">
-                  {notificationCount > 99 ? "99+" : notificationCount}
-                </span>
-              )}
-            </Link>
-            {onChangePassword && (
+            <div className="mx-auto h-1.5 w-11 rounded-full bg-slate-200" />
+            <div className="mt-4 flex items-center justify-between">
+              <h2 className="text-base font-bold text-slate-950">Thêm</h2>
               <button
                 type="button"
-                onClick={onChangePassword}
-                className="mt-2 flex min-h-12 w-full items-center gap-2 rounded-xl border border-slate-200 px-3 text-sm font-semibold text-slate-700"
+                onClick={onClose}
+                className="flex h-11 w-11 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100"
+                aria-label="Đóng menu"
               >
-                <KeyIcon className="h-5 w-5" aria-hidden="true" />
-                Bảo mật tài khoản
+                <XMarkIcon className="h-5 w-5" />
               </button>
-            )}
-            <button
-              type="button"
-              onClick={onLogout}
-              className="mt-2 flex min-h-12 w-full items-center justify-center rounded-xl bg-rose-50 px-3 text-sm font-semibold text-rose-700"
-            >
-              Đăng xuất
-            </button>
-          </div>
-        </nav>
-      </section>
-    </div>
+            </div>
+            <nav className="mt-3 space-y-5" aria-label="Điều hướng bổ sung">
+              {navigation.map((section) => (
+                <div key={section.label}>
+                  <p className="mb-2 text-xs font-bold uppercase tracking-[0.1em] text-slate-400">
+                    {section.label}
+                  </p>
+                  <div className="grid grid-cols-2 gap-2">
+                    {section.items.map((item) => {
+                      const Icon = item.icon;
+                      const active = isItemActive(item, pathname);
+                      return (
+                        <Link
+                          key={item.to}
+                          to={item.to}
+                          onClick={onClose}
+                          className={`flex min-h-12 items-center gap-2 rounded-xl border px-3 text-sm font-semibold ${
+                            active
+                              ? "border-indigo-200 bg-indigo-50 text-indigo-700"
+                              : "border-slate-200 text-slate-700"
+                          }`}
+                        >
+                          <Icon className="h-5 w-5" />
+                          {item.label}
+                        </Link>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+              <div className="border-t border-slate-200 pt-4">
+                <Link
+                  to={NOTIFICATIONS_ITEM.to}
+                  onClick={onClose}
+                  className="flex min-h-12 items-center justify-between rounded-xl border border-slate-200 px-3 text-sm font-semibold text-slate-700"
+                >
+                  <span className="flex items-center gap-2">
+                    <BellIcon className="h-5 w-5" /> Thông báo
+                  </span>
+                  {notificationCount > 0 && (
+                    <span className="rounded-full bg-indigo-600 px-2 py-0.5 text-xs text-white">
+                      {notificationCount > 99 ? "99+" : notificationCount}
+                    </span>
+                  )}
+                </Link>
+                {onChangePassword && (
+                  <button
+                    type="button"
+                    onClick={onChangePassword}
+                    className="mt-2 flex min-h-12 w-full items-center gap-2 rounded-xl border border-slate-200 px-3 text-sm font-semibold text-slate-700"
+                  >
+                    <KeyIcon className="h-5 w-5" aria-hidden="true" />
+                    Bảo mật tài khoản
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={onLogout}
+                  className="mt-2 flex min-h-12 w-full items-center justify-center rounded-xl bg-rose-50 px-3 text-sm font-semibold text-rose-700"
+                >
+                  Đăng xuất
+                </button>
+              </div>
+            </nav>
+          </PopupPanel>
+        </PopupOverlay>
+      )}
+    </AnimatePresence>
   );
 }
 
@@ -181,12 +186,17 @@ export default function Layout() {
     setPasswordOpen(true);
   } : undefined;
 
+  const summaryPending = useRef(false);
   const refreshShellData = useCallback(async () => {
+    if (summaryPending.current) return;
+    summaryPending.current = true;
     try {
       const { data } = await api.get("/notifications?summary=1");
       setNotificationCount(Number(data?.unread_count || 0));
     } catch {
-      setNotificationCount(0);
+      // Keep the last known count if a background refresh fails.
+    } finally {
+      summaryPending.current = false;
     }
   }, []);
 
@@ -237,14 +247,14 @@ export default function Layout() {
   const moreItem = { to: "#more", label: "Thêm", icon: EllipsisHorizontalIcon };
 
   return (
-    <div className="min-h-dvh bg-slate-50 md:flex md:h-dvh md:overflow-hidden">
+    <div className="min-h-dvh bg-[var(--qs-canvas)] lg:flex lg:h-dvh lg:overflow-hidden">
       <a
         href="#main-content"
         className="sr-only z-[100] rounded-md bg-indigo-600 px-3 py-2 text-sm font-semibold text-white focus:not-sr-only focus:fixed focus:left-3 focus:top-3"
       >
         Bỏ qua điều hướng
       </a>
-      <div className="hidden md:block">
+      <div className="hidden lg:block">
         <Sidebar
           role={role}
           user={user}
@@ -255,8 +265,8 @@ export default function Layout() {
           onLogout={logout}
         />
       </div>
-      <div className="flex min-w-0 flex-1 flex-col md:min-h-0">
-        <header className="sticky top-0 z-20 flex h-16 items-center justify-between border-b border-slate-200 bg-white/95 px-4 backdrop-blur md:hidden">
+      <div className="flex min-w-0 flex-1 flex-col lg:min-h-0">
+        <header className="sticky top-0 z-20 flex h-16 items-center justify-between border-b border-slate-200 bg-white/95 px-4 backdrop-blur lg:hidden">
           <Link to="/" className="flex items-center gap-2 font-bold text-slate-950">
             <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-600 text-sm text-white">
               Q
@@ -277,13 +287,15 @@ export default function Layout() {
         <main
           id="main-content"
           tabIndex="-1"
-          className="min-w-0 flex-1 overflow-x-hidden px-4 py-5 pb-28 outline-none sm:px-6 md:overflow-y-auto md:px-8 md:py-8"
+          className="min-w-0 flex-1 overflow-x-hidden px-4 py-5 pb-28 outline-none sm:px-6 lg:pb-12 lg:overflow-y-auto lg:px-8 lg:py-8"
         >
-          <Outlet />
+          <Suspense fallback={<p role="status" className="p-4 text-sm text-slate-600">Đang tải…</p>}>
+            <Outlet />
+          </Suspense>
         </main>
       </div>
       <nav
-        className="fixed inset-x-0 bottom-0 z-30 flex gap-1 border-t border-slate-200 bg-white/95 px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 backdrop-blur md:hidden"
+        className="fixed inset-x-0 bottom-0 z-30 flex gap-1 border-t border-slate-200 bg-white/95 px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 backdrop-blur lg:hidden"
         aria-label="Điều hướng chính trên di động"
       >
         {primaryItems.map((item) => (
@@ -309,9 +321,11 @@ export default function Layout() {
         onChangePassword={openAdminPassword}
         onLogout={logout}
       />
-      {role === "ADMIN" && passwordOpen && (
-        <AdminPasswordDialog onClose={() => setPasswordOpen(false)} />
-      )}
+      <AnimatePresence>
+        {role === "ADMIN" && passwordOpen && (
+          <AdminPasswordDialog onClose={() => setPasswordOpen(false)} />
+        )}
+      </AnimatePresence>
       <AiManagerChat />
     </div>
   );

@@ -1,3 +1,4 @@
+import { PopupOverlay, PopupPanel } from "./Popup";
 import { useEffect, useState } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
 import {
@@ -127,11 +128,11 @@ export function AdminPasswordDialog({ onClose }) {
   };
 
   return (
-    <div
-      className="fixed inset-0 z-[9999] flex items-end justify-center bg-slate-950/40 p-4 backdrop-blur-sm sm:items-center"
+    <PopupOverlay
+      className="qs-overlay fixed inset-0 z-[9999] flex items-end justify-center bg-slate-950/40 p-4 backdrop-blur-sm sm:items-center"
       role="presentation"
     >
-      <form
+      <PopupPanel as="form"
         onSubmit={submit}
         className="max-h-full w-full max-w-md overflow-y-auto rounded-2xl border border-slate-200 bg-white shadow-2xl"
         role="dialog"
@@ -198,8 +199,8 @@ export function AdminPasswordDialog({ onClose }) {
             {saving ? "Đang lưu" : "Cập nhật mật khẩu"}
           </button>
         </div>
-      </form>
-    </div>
+      </PopupPanel>
+    </PopupOverlay>
   );
 }
 

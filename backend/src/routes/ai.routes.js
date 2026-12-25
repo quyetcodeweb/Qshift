@@ -1,6 +1,5 @@
 import express from "express";
 import {
-  analyzeScheduleController,
   employeeChatController,
   managerChatController,
 } from "../controllers/ai.controller.js";
@@ -8,7 +7,6 @@ import { verifyAdmin, verifyEmployee, verifyToken } from "../middlewares/auth.mi
 
 const router = express.Router();
 
-router.post("/schedule-analysis", verifyToken, verifyAdmin, analyzeScheduleController);
 router.post("/manager-chat", verifyToken, verifyAdmin, managerChatController);
 router.post("/employee-chat", verifyToken, verifyEmployee, employeeChatController);
 

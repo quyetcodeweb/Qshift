@@ -1,3 +1,6 @@
+import { AnimatePresence } from "motion/react";
+import { PopupOverlay, PopupPanel } from "../components/Popup";
+import OperationalPageHeader from "../components/OperationalPageHeader";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import axios from "axios";
 import {
@@ -312,7 +315,7 @@ function ScheduleTag({
         <span className="min-w-0 truncate">{label}</span>
         {adjustment !== 0 && (
           <span
-            className={`ml-auto shrink-0 rounded px-1.5 py-0.5 text-[10px] font-black ${adjustment > 0 ? "bg-emerald-600 text-white" : "bg-red-600 text-white"}`}
+            className={`ml-auto shrink-0 rounded px-1.5 py-0.5 text-[10px] font-black ${adjustment > 0 ? "bg-indigo-600 text-white" : "bg-red-700 text-white"}`}
           >
             {formatMoneyCompact(adjustment)}
           </span>
@@ -685,7 +688,7 @@ function EmployeeSwapTab({ initialTarget, onClearInitialTarget }) {
         <button
           type="submit"
           disabled={loading}
-          className="w-full rounded-md bg-blue-600 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-blue-700 disabled:opacity-60"
+          className="w-full rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-indigo-700 disabled:opacity-60"
         >
           Gửi yêu cầu
         </button>
@@ -695,7 +698,7 @@ function EmployeeSwapTab({ initialTarget, onClearInitialTarget }) {
         <h2 className="mb-3 text-lg font-bold text-gray-950">
           Lịch sử yêu cầu đã gửi
         </h2>
-        <div className="overflow-x-auto">
+        <div className="qs-list">
           <table className="w-full min-w-[760px] text-left text-sm">
             <thead className="bg-gray-50 text-gray-700">
               <tr>
@@ -1128,7 +1131,7 @@ export default function ShiftsCalendar() {
         <div className="mb-2 flex items-center justify-between">
           <span
             className={`flex h-7 w-7 items-center justify-center rounded-md text-xs font-bold ${
-              isToday ? "bg-green-300 text-white" : "text-gray-700"
+              isToday ? "bg-indigo-600 text-white" : "text-gray-700"
             }`}
           >
             {date.getDate()}
@@ -1140,7 +1143,7 @@ export default function ShiftsCalendar() {
           )}
         </div>
 
-        <div className="space-y-1.5">
+        <div className="max-h-[min(18rem,45dvh)] overflow-y-auto space-y-1.5">
           {dayNotes.map((note) => (
             <NoteTag key={note.note_id} note={note} />
           ))}
@@ -1179,24 +1182,14 @@ export default function ShiftsCalendar() {
   };
 
   return (
-    <div className="space-y-4">
-      <div className="rounded-md border border-gray-200 bg-white p-4 shadow-sm">
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <div>
-            <h1 className="text-lg font-bold tracking-tight text-gray-950 sm:text-2xl">
-              Lịch làm việc
-            </h1>
-            <p className="mt-1 hidden text-sm font-medium text-gray-600 sm:block">
-              Xem lịch chung theo ngày, tuần hoặc tháng.
-            </p>
-          </div>
-
+    <div className="mx-auto max-w-[1500px] space-y-5">
+      <OperationalPageHeader title="Lịch làm việc" actions={
           <div className="flex flex-wrap items-center gap-2">
             {role === "ADMIN" && (
               <button
                 type="button"
                 onClick={() => setNoteModalOpen(true)}
-                className="inline-flex items-center gap-2 rounded-md bg-blue-600 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-blue-700"
+                className="qs-button qs-button--secondary"
               >
                 <PaperAirplaneIcon className="h-5 w-5" />
                 Gửi thông báo
@@ -1206,7 +1199,7 @@ export default function ShiftsCalendar() {
               <button
                 type="button"
                 onClick={() => setExportModalOpen(true)}
-                className="inline-flex items-center gap-2 rounded-md bg-green-600 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-green-700 active:scale-[0.98]"
+                className="qs-button qs-button--secondary"
               >
                 <DocumentArrowDownIcon className="h-5 w-5" />
                 Xuất Excel
@@ -1216,7 +1209,7 @@ export default function ShiftsCalendar() {
               <button
                 type="button"
                 onClick={openSupplementalModal}
-                className="inline-flex items-center gap-2 rounded-md bg-orange-600 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-orange-700"
+                className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-indigo-700"
               >
                 <PlusCircleIcon className="h-5 w-5" />
                 Yêu cầu đăng ký bổ sung
@@ -1249,8 +1242,7 @@ export default function ShiftsCalendar() {
               </div>
             )}
           </div>
-        </div>
-      </div>
+      } />
 
       {activeTab === "swap" && role === "EMPLOYEE" ? (
         <EmployeeSwapTab
@@ -1260,22 +1252,22 @@ export default function ShiftsCalendar() {
       ) : (
         <div className="space-y-4 rounded-md border border-gray-200 bg-white p-3 shadow-sm sm:p-4">
           <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1 sm:gap-2">
               <button
                 type="button"
                 onClick={() => movePeriod(-1)}
-                className="flex h-10 w-10 items-center justify-center rounded-md border border-gray-300 text-gray-700 transition hover:bg-gray-50"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md border border-gray-300 text-gray-700 transition hover:bg-gray-50"
                 aria-label="Kỳ trước"
               >
                 <ArrowLeftIcon className="h-5 w-5" />
               </button>
-              <div className="min-w-[220px] rounded-md bg-gray-50 px-4 py-2 text-center text-sm font-bold text-gray-950">
+              <div className="min-w-0 flex-1 rounded-lg bg-gray-50 px-1 py-2 sm:min-w-[180px] sm:px-3 text-center text-sm font-bold text-gray-950">
                 {periodTitle(viewMode, cursorDate)}
               </div>
               <button
                 type="button"
                 onClick={() => movePeriod(1)}
-                className="flex h-10 w-10 items-center justify-center rounded-md border border-gray-300 text-gray-700 transition hover:bg-gray-50"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md border border-gray-300 text-gray-700 transition hover:bg-gray-50"
                 aria-label="Kỳ sau"
               >
                 <ArrowRightIcon className="h-5 w-5" />
@@ -1283,7 +1275,7 @@ export default function ShiftsCalendar() {
               <button
                 type="button"
                 onClick={() => setCursorDate(new Date())}
-                className="flex h-10 w-10 items-center justify-center gap-2 rounded-md border border-gray-300 px-0 text-sm font-bold text-gray-700 transition hover:bg-gray-50 sm:w-auto sm:px-3"
+                className="flex h-11 w-11 shrink-0 items-center justify-center gap-2 rounded-md border border-gray-300 px-0 text-sm font-bold text-gray-700 transition hover:bg-gray-50 sm:w-auto sm:px-3"
                 aria-label="Hôm nay"
                 title="Hôm nay"
               >
@@ -1293,7 +1285,7 @@ export default function ShiftsCalendar() {
               <button
                 type="button"
                 onClick={fetchSchedules}
-                className="flex h-10 w-10 items-center justify-center rounded-md border border-gray-300 text-gray-700 transition hover:bg-gray-50"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md border border-gray-300 text-gray-700 transition hover:bg-gray-50"
                 aria-label="Làm mới"
               >
                 <ArrowPathIcon
@@ -1337,7 +1329,7 @@ export default function ShiftsCalendar() {
           </div>
 
           {viewMode === "day" ? (
-            <div className="grid gap-3">
+            <div className="qs-list grid gap-3">
               {(notesByDate.get(dateKey(cursorDate)) || []).map((note) => (
                 <NoteTag key={note.note_id} note={note} />
               ))}
@@ -1408,7 +1400,7 @@ export default function ShiftsCalendar() {
                             <button
                               type="button"
                               onClick={() => setSwapCandidate(schedule)}
-                              className="inline-flex items-center gap-1 rounded-md bg-blue-600 px-3 py-2 text-white transition hover:bg-blue-700"
+                              className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-2 text-white transition hover:bg-indigo-700"
                             >
                               <ArrowsRightLeftIcon className="h-4 w-4" />
                               Đổi ca
@@ -1446,285 +1438,291 @@ export default function ShiftsCalendar() {
         initialRange={exportDefaultRange}
       />
 
-      {supplementalModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-gray-950/30 p-3 backdrop-blur-sm sm:items-center">
-          <form
-            onSubmit={submitSupplementalRequest}
-            className="w-full max-w-md rounded-md bg-white p-4 shadow-2xl"
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <h2 className="text-lg font-bold text-gray-950">
-                  Yêu cầu đăng ký bổ sung
-                </h2>
-                <p className="mt-1 text-sm text-gray-600">
-                  Tag sẽ hiển thị tại ngày và ca đã chọn.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSupplementalModalOpen(false)}
-                className="rounded-md p-2 text-gray-500 hover:bg-gray-100 hover:text-gray-950"
-                aria-label="Đóng"
-              >
-                <XMarkIcon className="h-5 w-5" />
-              </button>
-            </div>
-
-            <label className="mt-4 block text-sm font-semibold text-gray-700">
-              Ngày
-              <input
-                type="date"
-                value={supplementalForm.work_date}
-                min={todayKey}
-                onChange={(event) =>
-                  setSupplementalForm((current) => ({
-                    ...current,
-                    work_date: event.target.value,
-                  }))
-                }
-                className="mt-1 h-10 w-full rounded-md border border-gray-300 px-3 text-sm outline-none transition focus:border-orange-600"
-                required
-              />
-            </label>
-
-            <label className="mt-3 block text-sm font-semibold text-gray-700">
-              Ca
-              <select
-                value={supplementalForm.shift_id}
-                onChange={(event) =>
-                  setSupplementalForm((current) => ({
-                    ...current,
-                    shift_id: event.target.value,
-                  }))
-                }
-                className="mt-1 h-10 w-full rounded-md border border-gray-300 bg-white px-3 text-sm font-medium outline-none transition focus:border-orange-600"
-                required
-              >
-                <option value="">Chọn ca</option>
-                {availableShifts.map((shift) => (
-                  <option key={shift.shift_id} value={shift.shift_id}>
-                    {shift.shift_name} ({formatTime(shift.start_time)} -{" "}
-                    {formatTime(shift.end_time)})
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <label className="mt-3 block text-sm font-semibold text-gray-700">
-              Số lượng tag
-              <input
-                type="number"
-                min="1"
-                value={supplementalForm.count}
-                onChange={(event) =>
-                  setSupplementalForm((current) => ({
-                    ...current,
-                    count: Math.max(1, Number(event.target.value) || 1),
-                  }))
-                }
-                className="mt-1 h-10 w-full rounded-md border border-gray-300 px-3 text-sm outline-none transition focus:border-orange-600"
-                required
-              />
-            </label>
-
-            <div className="mt-4 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setSupplementalModalOpen(false)}
-                className="rounded-md px-4 py-2 text-sm font-bold text-gray-600 hover:bg-gray-50"
-              >
-                Hủy
-              </button>
-              <button
-                type="submit"
-                disabled={
-                  !supplementalForm.work_date ||
-                  supplementalForm.work_date < todayKey ||
-                  !supplementalForm.shift_id
-                }
-                className="inline-flex items-center gap-2 rounded-md bg-orange-600 px-4 py-2 text-sm font-bold text-white hover:bg-orange-700 disabled:opacity-50"
-              >
-                <PlusCircleIcon className="h-4 w-4" />
-                Gửi yêu cầu
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {noteModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-gray-950/30 p-3 backdrop-blur-sm sm:items-center">
-          <form
-            onSubmit={submitScheduleNote}
-            className="w-full max-w-lg rounded-md bg-white p-4 shadow-2xl"
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <h2 className="text-lg font-bold text-gray-950">
-                  Gửi thông báo lịch
-                </h2>
-                <p className="mt-1 text-sm text-gray-600">
-                  Tag sẽ hiển thị trên các ngày đã chọn trong lịch chung.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setNoteModalOpen(false)}
-                className="rounded-md p-2 text-gray-500 hover:bg-gray-100 hover:text-gray-950"
-                aria-label="Đóng"
-              >
-                <XMarkIcon className="h-5 w-5" />
-              </button>
-            </div>
-
-            <label className="mt-4 block text-sm font-semibold text-gray-700">
-              Nội dung
-              <input
-                value={noteForm.title}
-                onChange={(event) =>
-                  setNoteForm((current) => ({
-                    ...current,
-                    title: event.target.value,
-                  }))
-                }
-                className="mt-1 h-10 w-full rounded-md border border-gray-300 px-3 text-sm outline-none transition focus:border-blue-600"
-                required
-              />
-            </label>
-
-            <div className="mt-3">
-              <label className="block text-sm font-semibold text-gray-700">
-                Chọn ngày
-                <div className="mt-1 flex gap-2">
-                  <input
-                    type="date"
-                    value={noteForm.draftDate}
-                    onChange={(event) =>
-                      setNoteForm((current) => ({
-                        ...current,
-                        draftDate: event.target.value,
-                      }))
-                    }
-                    className="h-10 min-w-0 flex-1 rounded-md border border-gray-300 px-3 text-sm outline-none transition focus:border-blue-600"
-                  />
-                  <button
-                    type="button"
-                    onClick={addNoteDate}
-                    className="rounded-md bg-gray-950 px-3 text-sm font-bold text-white"
-                  >
-                    Thêm
-                  </button>
+      <AnimatePresence>
+        {supplementalModalOpen && (
+          <PopupOverlay className="qs-overlay fixed inset-0 z-50 flex items-end justify-center bg-gray-950/30 p-3 backdrop-blur-sm sm:items-center">
+            <PopupPanel as="form"
+              onSubmit={submitSupplementalRequest}
+              className="w-full max-w-md rounded-md bg-white p-4 shadow-2xl"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h2 className="text-lg font-bold text-gray-950">
+                    Yêu cầu đăng ký bổ sung
+                  </h2>
+                  <p className="mt-1 text-sm text-gray-600">
+                    Tag sẽ hiển thị tại ngày và ca đã chọn.
+                  </p>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => setSupplementalModalOpen(false)}
+                  className="rounded-md p-2 text-gray-500 hover:bg-gray-100 hover:text-gray-950"
+                  aria-label="Đóng"
+                >
+                  <XMarkIcon className="h-5 w-5" />
+                </button>
+              </div>
+
+              <label className="mt-4 block text-sm font-semibold text-gray-700">
+                Ngày
+                <input
+                  type="date"
+                  value={supplementalForm.work_date}
+                  min={todayKey}
+                  onChange={(event) =>
+                    setSupplementalForm((current) => ({
+                      ...current,
+                      work_date: event.target.value,
+                    }))
+                  }
+                  className="mt-1 h-10 w-full rounded-md border border-gray-300 px-3 text-sm outline-none transition focus:border-orange-600"
+                  required
+                />
               </label>
-              <div className="mt-2 flex flex-wrap gap-2">
-                {noteForm.dates.map((date) => (
-                  <button
-                    key={date}
-                    type="button"
-                    onClick={() =>
-                      setNoteForm((current) => ({
-                        ...current,
-                        dates: current.dates.filter((item) => item !== date),
-                      }))
-                    }
-                    className="rounded-md bg-blue-50 px-2 py-1 text-xs font-bold text-blue-700"
-                  >
-                    {date} ×
-                  </button>
-                ))}
-              </div>
-            </div>
 
-            <div className="mt-3">
-              <div className="text-sm font-semibold text-gray-700">Màu tag</div>
-              <div className="mt-2 grid grid-cols-6 gap-2 sm:grid-cols-12">
-                {notePalette.map((color) => (
-                  <button
-                    key={color}
-                    type="button"
-                    onClick={() =>
-                      setNoteForm((current) => ({ ...current, color }))
-                    }
-                    className={`h-8 rounded-md border ${noteForm.color === color ? "border-gray-950 ring-2 ring-gray-950/20" : "border-gray-200"}`}
-                    style={{ backgroundColor: color }}
-                    aria-label={`Chọn màu ${color}`}
-                  />
-                ))}
-              </div>
-            </div>
+              <label className="mt-3 block text-sm font-semibold text-gray-700">
+                Ca
+                <select
+                  value={supplementalForm.shift_id}
+                  onChange={(event) =>
+                    setSupplementalForm((current) => ({
+                      ...current,
+                      shift_id: event.target.value,
+                    }))
+                  }
+                  className="mt-1 h-10 w-full rounded-md border border-gray-300 bg-white px-3 text-sm font-medium outline-none transition focus:border-orange-600"
+                  required
+                >
+                  <option value="">Chọn ca</option>
+                  {availableShifts.map((shift) => (
+                    <option key={shift.shift_id} value={shift.shift_id}>
+                      {shift.shift_name} ({formatTime(shift.start_time)} -{" "}
+                      {formatTime(shift.end_time)})
+                    </option>
+                  ))}
+                </select>
+              </label>
 
-            <div className="mt-4 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setNoteModalOpen(false)}
-                className="rounded-md px-4 py-2 text-sm font-bold text-gray-600 hover:bg-gray-50"
-              >
-                Hủy
-              </button>
-              <button
-                type="submit"
-                disabled={
-                  !noteForm.title.trim() ||
-                  (!noteForm.dates.length && !noteForm.draftDate)
-                }
-                className="inline-flex items-center gap-2 rounded-md bg-blue-600 px-4 py-2 text-sm font-bold text-white hover:bg-blue-700 disabled:opacity-50"
-              >
-                <PaperAirplaneIcon className="h-4 w-4" />
-                Gửi thông báo
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
+              <label className="mt-3 block text-sm font-semibold text-gray-700">
+                Số lượng tag
+                <input
+                  type="number"
+                  min="1"
+                  value={supplementalForm.count}
+                  onChange={(event) =>
+                    setSupplementalForm((current) => ({
+                      ...current,
+                      count: Math.max(1, Number(event.target.value) || 1),
+                    }))
+                  }
+                  className="mt-1 h-10 w-full rounded-md border border-gray-300 px-3 text-sm outline-none transition focus:border-orange-600"
+                  required
+                />
+              </label>
 
-      {swapCandidate && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-gray-950/30 p-3 backdrop-blur-sm sm:items-center">
-          <div className="w-full max-w-md rounded-md bg-white p-4 shadow-2xl">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <h2 className="text-lg font-bold text-gray-950">
-                  Đổi ca với nhân viên này?
-                </h2>
-                <p className="mt-1 text-sm text-gray-600">
-                  {swapCandidate.employee_name} · {swapCandidate.shift_name} ·{" "}
-                  {formatTime(swapCandidate.start_time)} -{" "}
-                  {formatTime(swapCandidate.end_time)}
-                </p>
+              <div className="mt-4 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSupplementalModalOpen(false)}
+                  className="rounded-md px-4 py-2 text-sm font-bold text-gray-600 hover:bg-gray-50"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  disabled={
+                    !supplementalForm.work_date ||
+                    supplementalForm.work_date < todayKey ||
+                    !supplementalForm.shift_id
+                  }
+                  className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-bold text-white hover:bg-indigo-700 disabled:opacity-50"
+                >
+                  <PlusCircleIcon className="h-4 w-4" />
+                  Gửi yêu cầu
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setSwapCandidate(null)}
-                className="rounded-md p-2 text-gray-500 hover:bg-gray-100 hover:text-gray-950"
-                aria-label="Đóng"
-              >
-                <XMarkIcon className="h-5 w-5" />
-              </button>
-            </div>
-            <div className="mt-4 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setSwapCandidate(null)}
-                className="rounded-md px-4 py-2 text-sm font-bold text-gray-600 hover:bg-gray-50"
-              >
-                Hủy
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedSwapTarget(swapCandidate);
-                  setSwapCandidate(null);
-                  setActiveTab("swap");
-                }}
-                className="inline-flex items-center gap-2 rounded-md bg-blue-600 px-4 py-2 text-sm font-bold text-white hover:bg-blue-700"
-              >
-                <ArrowsRightLeftIcon className="h-4 w-4" />
-                Đổi ca
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+            </PopupPanel>
+          </PopupOverlay>
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {noteModalOpen && (
+          <PopupOverlay className="qs-overlay fixed inset-0 z-50 flex items-end justify-center bg-gray-950/30 p-3 backdrop-blur-sm sm:items-center">
+            <PopupPanel as="form"
+              onSubmit={submitScheduleNote}
+              className="w-full max-w-lg rounded-md bg-white p-4 shadow-2xl"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h2 className="text-lg font-bold text-gray-950">
+                    Gửi thông báo lịch
+                  </h2>
+                  <p className="mt-1 text-sm text-gray-600">
+                    Tag sẽ hiển thị trên các ngày đã chọn trong lịch chung.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setNoteModalOpen(false)}
+                  className="rounded-md p-2 text-gray-500 hover:bg-gray-100 hover:text-gray-950"
+                  aria-label="Đóng"
+                >
+                  <XMarkIcon className="h-5 w-5" />
+                </button>
+              </div>
+
+              <label className="mt-4 block text-sm font-semibold text-gray-700">
+                Nội dung
+                <input
+                  value={noteForm.title}
+                  onChange={(event) =>
+                    setNoteForm((current) => ({
+                      ...current,
+                      title: event.target.value,
+                    }))
+                  }
+                  className="mt-1 h-10 w-full rounded-md border border-gray-300 px-3 text-sm outline-none transition focus:border-blue-600"
+                  required
+                />
+              </label>
+
+              <div className="mt-3">
+                <label className="block text-sm font-semibold text-gray-700">
+                  Chọn ngày
+                  <div className="mt-1 flex gap-2">
+                    <input
+                      type="date"
+                      value={noteForm.draftDate}
+                      onChange={(event) =>
+                        setNoteForm((current) => ({
+                          ...current,
+                          draftDate: event.target.value,
+                        }))
+                      }
+                      className="h-10 min-w-0 flex-1 rounded-md border border-gray-300 px-3 text-sm outline-none transition focus:border-blue-600"
+                    />
+                    <button
+                      type="button"
+                      onClick={addNoteDate}
+                      className="rounded-md bg-gray-950 px-3 text-sm font-bold text-white"
+                    >
+                      Thêm
+                    </button>
+                  </div>
+                </label>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {noteForm.dates.map((date) => (
+                    <button
+                      key={date}
+                      type="button"
+                      onClick={() =>
+                        setNoteForm((current) => ({
+                          ...current,
+                          dates: current.dates.filter((item) => item !== date),
+                        }))
+                      }
+                      className="rounded-md bg-blue-50 px-2 py-1 text-xs font-bold text-blue-700"
+                    >
+                      {date} ×
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="mt-3">
+                <div className="text-sm font-semibold text-gray-700">Màu tag</div>
+                <div className="mt-2 grid grid-cols-6 gap-2 sm:grid-cols-12">
+                  {notePalette.map((color) => (
+                    <button
+                      key={color}
+                      type="button"
+                      onClick={() =>
+                        setNoteForm((current) => ({ ...current, color }))
+                      }
+                      className={`h-8 rounded-md border ${noteForm.color === color ? "border-gray-950 ring-2 ring-gray-950/20" : "border-gray-200"}`}
+                      style={{ backgroundColor: color }}
+                      aria-label={`Chọn màu ${color}`}
+                    />
+                  ))}
+                </div>
+              </div>
+
+              <div className="mt-4 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setNoteModalOpen(false)}
+                  className="rounded-md px-4 py-2 text-sm font-bold text-gray-600 hover:bg-gray-50"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  disabled={
+                    !noteForm.title.trim() ||
+                    (!noteForm.dates.length && !noteForm.draftDate)
+                  }
+                  className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-bold text-white hover:bg-indigo-700 disabled:opacity-50"
+                >
+                  <PaperAirplaneIcon className="h-4 w-4" />
+                  Gửi thông báo
+                </button>
+              </div>
+            </PopupPanel>
+          </PopupOverlay>
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {swapCandidate && (
+          <PopupOverlay className="qs-overlay fixed inset-0 z-50 flex items-end justify-center bg-gray-950/30 p-3 backdrop-blur-sm sm:items-center">
+            <PopupPanel className="w-full max-w-md rounded-md bg-white p-4 shadow-2xl">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h2 className="text-lg font-bold text-gray-950">
+                    Đổi ca với nhân viên này?
+                  </h2>
+                  <p className="mt-1 text-sm text-gray-600">
+                    {swapCandidate.employee_name} · {swapCandidate.shift_name} ·{" "}
+                    {formatTime(swapCandidate.start_time)} -{" "}
+                    {formatTime(swapCandidate.end_time)}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSwapCandidate(null)}
+                  className="rounded-md p-2 text-gray-500 hover:bg-gray-100 hover:text-gray-950"
+                  aria-label="Đóng"
+                >
+                  <XMarkIcon className="h-5 w-5" />
+                </button>
+              </div>
+              <div className="mt-4 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSwapCandidate(null)}
+                  className="rounded-md px-4 py-2 text-sm font-bold text-gray-600 hover:bg-gray-50"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedSwapTarget(swapCandidate);
+                    setSwapCandidate(null);
+                    setActiveTab("swap");
+                  }}
+                  className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-bold text-white hover:bg-indigo-700"
+                >
+                  <ArrowsRightLeftIcon className="h-4 w-4" />
+                  Đổi ca
+                </button>
+              </div>
+            </PopupPanel>
+          </PopupOverlay>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

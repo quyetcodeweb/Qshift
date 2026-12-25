@@ -1,21 +1,7 @@
 import {
-  analyzeSchedule,
   answerEmployeeChat,
   answerManagerChat,
 } from "../services/ai.service.js";
-
-export async function analyzeScheduleController(req, res) {
-  try {
-    const result = await analyzeSchedule({
-      month: req.body?.month || req.query?.month || "all",
-      year: req.body?.year || req.query?.year || "all",
-    });
-    res.json(result);
-  } catch (error) {
-    console.error("[ai.analyzeSchedule]", error);
-    res.status(500).json({ message: error.message });
-  }
-}
 
 export async function managerChatController(req, res) {
   try {

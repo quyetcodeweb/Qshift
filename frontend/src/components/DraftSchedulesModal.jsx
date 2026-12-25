@@ -1,11 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  Button,
-  Dialog,
-  Input,
-  Spinner,
-  Typography,
-} from "@material-tailwind/react";
+import { Button } from "@material-tailwind/react/components/Button";
+import { Dialog } from "./Dialog";
+import { Input } from "@material-tailwind/react/components/Input";
+import { Spinner } from "@material-tailwind/react/components/Spinner";
+import { Typography } from "@material-tailwind/react/components/Typography";
 import axios from "axios";
 import { API_URL } from "../services/api";
 
@@ -405,7 +403,7 @@ export default function DraftSchedulesModal({ open, onClose }) {
   );
 
   return (
-    <Dialog
+    <Dialog data-qs-dialog="panel"
       open={open}
       handler={onClose}
       size="xxl"
