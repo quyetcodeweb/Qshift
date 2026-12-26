@@ -1,6 +1,6 @@
 import { isCalendarDate } from "../../../shared/shiftTime.mjs";
 import { inTransaction, invalidAssignment, writeAssignments } from "./assignment.service.js";
-import { sendEmail } from "./emailNotification.service.js";
+import { recipientEmail, sendEmail } from "./emailNotification.service.js";
 
 async function insertRequests(client, requests, userId) {
   if (!requests.length) return [];
@@ -37,9 +37,9 @@ async function recordNotifications(client, messages) {
     " jsonb_to_recordset($1::jsonb) AS m(message text, type text, ref_id int)" +
     " WHERE e.user_id IS NOT NULL", [input]);
   const { rows } = await client.query(
-    "SELECT COALESCE(NULLIF(e.email,''), NULLIF(u.username,'')) AS email, p.schedule, p.availability" +
+    "SELECT COALESCE(NULLIF(btrim(e.email),''), NULLIF(u.username,'')) AS email, p.schedule, p.availability" +
     " FROM employees e JOIN users u USING(user_id) LEFT JOIN employee_email_preferences p USING(employee_id)");
-  return rows.flatMap(employee => messages.filter(m => employee.email && employee[m.preference] !== false)
+  return rows.flatMap(employee => messages.filter(m => recipientEmail(employee.email) && employee[m.preference] !== false)
     .map(m => ({ to: employee.email, subject: "Thông báo Qshift", text: m.message })));
 }
 

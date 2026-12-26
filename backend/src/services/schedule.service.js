@@ -1,3 +1,4 @@
+import { closeScheduleGaps, rankCandidates } from "./scheduleRanking.js";
 import { isCalendarDate, shiftBounds, intersects } from "../../../shared/shiftTime.mjs";
 import { activeEmployee, loadStaff, inTransaction, writeAssignments } from "./assignment.service.js";
 import database from "../config/db.js";
@@ -108,14 +109,19 @@ export async function generateSchedule({
     const employeeAvailability = await prepareAvailability(month, year);
     const calendar = new Map(employees.map(emp => [emp.employee_id, []]));
     const employeeAssignmentCount = {};
+    const monthlyDays = new Map(employees.map(emp => [emp.employee_id, new Set()]));
     // Include adjacent weeks for weekly limits, but count only this month's shifts for balancing.
     for (const row of await getExistingAssignments(targetMonth, targetYear)) {
       const id = row.employee_id;
       calendar.get(id)?.push({ date: row.work_date, bounds: shiftBounds(row) });
       if (Number(row.work_date.slice(5, 7)) === targetMonth) {
+        monthlyDays.get(id)?.add(row.work_date);
         employeeAssignmentCount[id] = (employeeAssignmentCount[id] || 0) + 1;
       }
     }
+
+    const byStart = (a, b) => a.bounds.start - b.bounds.start;
+    for (const booked of calendar.values()) booked.sort(byStart);
 
     const requirementsByDateShift = {};
     Object.entries(detailed_requirements).forEach(([dateStr, dayConfig]) => {
@@ -186,8 +192,8 @@ export async function generateSchedule({
       }
     }
 
-    function availableEmployees({ date, shiftId, bounds }, candidates) {
-      const eligible = candidates.filter(({ employee_id: id }) => {
+    function eligibleIds({ date, shiftId, bounds }, candidates) {
+      return candidates.filter(({ employee_id: id }) => {
         if (!employeeAvailability[id]?.[date]?.has(shiftId)) return false;
         if (max_shifts_per_month > 0 && (employeeAssignmentCount[id] || 0) >= max_shifts_per_month) return false;
         const booked = calendar.get(id);
@@ -197,16 +203,19 @@ export async function generateSchedule({
           if (count + 1 > max_shifts_per_week) return false;
         }
         return true;
-      });
-      return sortCandidatesForSettings({
-        candidates: eligible, dateStr: date, shiftId, generatedSchedule,
-        employeeAssignmentCount, employeeGeneratedCount,
-        employeeGeneratedWorkdayCount, shiftDetails, settings: schedulingSettings,
-      }).map((emp) => emp.employee_id);
+      }).map(emp => emp.employee_id);
+    }
+
+    function availableEmployees(cell, candidates) {
+      return rankCandidates(eligibleIds(cell, candidates), cell, calendar,
+        employeeAssignmentCount, monthlyDays, schedulingSettings);
     }
 
     function assign(cell, employeeId, roleId) {
-      calendar.get(employeeId).push(cell);
+      const booked = calendar.get(employeeId);
+      booked.push(cell);
+      if (booked.length > 1 && byStart(booked.at(-2), cell) > 0) booked.sort(byStart);
+      monthlyDays.get(employeeId).add(cell.date);
       addAssignment(
         generatedSchedule, employeeId, cell.shiftId, cell.date, roleId,
         employeeAssignmentCount, employeeGeneratedCount, employeeGeneratedWorkdays,
@@ -216,12 +225,18 @@ export async function generateSchedule({
 
     // Reserve mandatory positions across all shifts before considering preferences.
     for (const mode of ["required", "preferred"]) {
+      const jobs = [];
       for (const cell of cells) {
-        const roles = cell.roles.filter((role) => mode === "preferred" || role.mode === mode);
-        if (!roles.some((role) => role.mode === mode)) continue;
+        const roles = cell.roles.filter(role => mode === "preferred" || role.mode === mode);
+        const demand = roles.reduce((n, role) => n + (role.mode === mode ? role.shortfall : 0), 0);
+        if (!demand) continue;
         const candidates = employees.filter(({ employee_id }) =>
-          roles.some((role) => qualifications.get(employee_id).has(role.role_id)),
-        );
+          roles.some(role => qualifications.get(employee_id).has(role.role_id)));
+        jobs.push({ cell, roles, candidates, spare: eligibleIds(cell, candidates).length - demand });
+      }
+      // Resolve scarce positions first, then recheck eligibility after each booking.
+      jobs.sort((a,b) => a.spare - b.spare);
+      for (const { cell, roles, candidates } of jobs) {
         const ids = availableEmployees(cell, candidates);
         const previous = new Map(cell.matches);
         matchRoles(roles, [...ids, ...previous.keys()], qualifications, cell.matches, mode);
@@ -239,12 +254,20 @@ export async function generateSchedule({
       }
     }
 
-    for (const cell of cells) {
+    const openings = cells.map(cell => {
       const { roles, required, matches } = cell;
       const roleShortfall = roles.reduce((sum, role) =>
         sum + (role.mode === "required" ? role.shortfall : 0), 0);
       // Unmatched preferences may use general staff. Never fill a mandatory gap this way.
       const open = required - matches.size - roleShortfall;
+      const spare = open > 0 ? eligibleIds(cell, employees).length - open : 0;
+      return { cell, open, roleShortfall, spare };
+    });
+    // Book the shifts without substitutes first. Earlier flexible shifts can
+    // then account for an unavoidable closing shift when comparing workloads.
+    openings.sort((a,b) => a.spare - b.spare);
+    for (const { cell, open, roleShortfall } of openings) {
+      const { roles, required, matches } = cell;
       const general = open > 0 ? availableEmployees(cell, employees).slice(0, open) : [];
       for (const id of general) assign(cell, id, null);
       const assigned = matches.size + general.length;
@@ -254,7 +277,14 @@ export async function generateSchedule({
       };
     }
 
-    // ===== STEP 6: ENRICH AND RETURN =====
+    if (schedulingSettings.prefer_consecutive_shifts) {
+      closeScheduleGaps(generatedSchedule, cells, calendar, employeeAvailability, qualifications);
+    }
+    // Keep preview order chronological even when scarce shifts are booked first.
+    const shiftStarts = new Map(shiftDetails.map(shift => [Number(shift.shift_id), getShiftStartMinutes(shift)]));
+    generatedSchedule.sort((a, b) => a.work_date.localeCompare(b.work_date) ||
+      shiftStarts.get(a.shift_id) - shiftStarts.get(b.shift_id) || a.shift_id - b.shift_id);
+
     const enrichedShifts = generatedSchedule.map((shift) => {
       const employee = people.get(shift.employee_id);
       const shiftDetail = shiftDetails.find((s) => s.shift_id === shift.shift_id);
@@ -399,202 +429,6 @@ function getShiftStartMinutes(shift) {
     .split(":")
     .map(Number);
   return hours * 60 + minutes;
-}
-
-function getShiftOrderIndex(shiftId, shiftDetails) {
-  const sortedShiftIds = [...shiftDetails]
-    .sort(
-      (a, b) =>
-        getShiftStartMinutes(a) - getShiftStartMinutes(b) ||
-        Number(a.shift_id) - Number(b.shift_id)
-    )
-    .map((shift) => Number(shift.shift_id));
-
-  return sortedShiftIds.indexOf(Number(shiftId));
-}
-
-function getShiftBoundsForAssignment(assignment, shiftDetails) {
-  const shift = shiftDetails.find(item => Number(item.shift_id) === Number(assignment.shift_id));
-  return shift ? shiftBounds(shift, assignment.work_date) : null;
-}
-
-function getConsecutiveShiftCountIfAssigned({
-  empId,
-  dateStr,
-  shiftId,
-  generatedSchedule,
-  shiftDetails
-}) {
-  const candidate = {
-    employee_id: Number(empId),
-    shift_id: Number(shiftId),
-    work_date: dateStr,
-    isCandidate: true
-  };
-  const assignments = [
-    ...generatedSchedule.filter((item) => Number(item.employee_id) === Number(empId)),
-    candidate
-  ]
-    .map((item) => ({
-      ...item,
-      bounds: getShiftBoundsForAssignment(item, shiftDetails)
-    }))
-    .filter((item) => item.bounds)
-    .sort((a, b) => a.bounds.start - b.bounds.start);
-
-  const toleranceMs = 15 * 60 * 1000;
-  const candidateIndex = assignments.findIndex((item) => item.isCandidate);
-  if (candidateIndex < 0) return 1;
-
-  let consecutiveCount = 1;
-
-  for (let index = candidateIndex - 1; index >= 0; index -= 1) {
-    const previous = assignments[index];
-    const current = assignments[index + 1];
-    const gap = current.bounds.start - previous.bounds.end;
-    if (gap < 0 || gap > toleranceMs) break;
-    consecutiveCount += 1;
-  }
-
-  for (let index = candidateIndex + 1; index < assignments.length; index += 1) {
-    const previous = assignments[index - 1];
-    const current = assignments[index];
-    const gap = current.bounds.start - previous.bounds.end;
-    if (gap < 0 || gap > toleranceMs) break;
-    consecutiveCount += 1;
-  }
-
-  return consecutiveCount;
-}
-
-function getProductivityFatigueRank({
-  empId,
-  dateStr,
-  shiftId,
-  generatedSchedule,
-  shiftDetails
-}) {
-  const consecutiveCount = getConsecutiveShiftCountIfAssigned({
-    empId,
-    dateStr,
-    shiftId,
-    generatedSchedule,
-    shiftDetails
-  });
-
-  return consecutiveCount >= 3 ? 1 : 0;
-}
-
-function getConsecutivePreferenceRank({
-  empId,
-  dateStr,
-  shiftId,
-  generatedSchedule,
-  shiftDetails
-}) {
-  const sameDayAssignments = generatedSchedule.filter(
-    (item) => item.employee_id === empId && item.work_date === dateStr
-  );
-
-  if (sameDayAssignments.length === 0) {
-    return 1;
-  }
-
-  const newShiftIndex = getShiftOrderIndex(shiftId, shiftDetails);
-  const hasAdjacentShift = sameDayAssignments.some((item) => {
-    const assignedShiftIndex = getShiftOrderIndex(item.shift_id, shiftDetails);
-    return (
-      newShiftIndex >= 0 &&
-      assignedShiftIndex >= 0 &&
-      Math.abs(newShiftIndex - assignedShiftIndex) === 1
-    );
-  });
-
-  return hasAdjacentShift ? 0 : 2;
-}
-
-function sortCandidatesForSettings({
-  candidates,
-  dateStr,
-  shiftId,
-  generatedSchedule,
-  employeeAssignmentCount,
-  employeeGeneratedCount,
-  employeeGeneratedWorkdayCount,
-  shiftDetails,
-  settings
-}) {
-  return [...candidates].sort((a, b) => {
-    if (settings.productivity_attention) {
-      const productivityDiff =
-        getProductivityFatigueRank({
-          empId: a.employee_id,
-          dateStr,
-          shiftId,
-          generatedSchedule,
-          shiftDetails
-        }) -
-        getProductivityFatigueRank({
-          empId: b.employee_id,
-          dateStr,
-          shiftId,
-          generatedSchedule,
-          shiftDetails
-        });
-
-      if (productivityDiff !== 0) return productivityDiff;
-    }
-
-    if (settings.balance_by_workday) {
-      const workdayDiff =
-        (employeeGeneratedWorkdayCount[a.employee_id] || 0) -
-        (employeeGeneratedWorkdayCount[b.employee_id] || 0);
-
-      if (workdayDiff !== 0) return workdayDiff;
-    }
-
-    if (
-      settings.balance_scheduling ||
-      settings.balance_by_workday ||
-      settings.prefer_consecutive_shifts
-    ) {
-      const balanceDiff =
-        (employeeGeneratedCount[a.employee_id] || 0) -
-        (employeeGeneratedCount[b.employee_id] || 0);
-
-      if (balanceDiff !== 0) return balanceDiff;
-    }
-
-    if (settings.prefer_consecutive_shifts) {
-      const consecutiveDiff =
-        getConsecutivePreferenceRank({
-          empId: a.employee_id,
-          dateStr,
-          shiftId,
-          generatedSchedule,
-          shiftDetails
-        }) -
-        getConsecutivePreferenceRank({
-          empId: b.employee_id,
-          dateStr,
-          shiftId,
-          generatedSchedule,
-          shiftDetails
-        });
-
-      if (consecutiveDiff !== 0) return consecutiveDiff;
-    }
-
-    if (settings.balance_scheduling) {
-      const existingLoadDiff =
-        (employeeAssignmentCount[a.employee_id] || 0) -
-        (employeeAssignmentCount[b.employee_id] || 0);
-
-      if (existingLoadDiff !== 0) return existingLoadDiff;
-    }
-
-    return Number(a.employee_id) - Number(b.employee_id);
-  });
 }
 
 function normalizeRoleRequirements(override, savedRequirements, legacyFallback) {

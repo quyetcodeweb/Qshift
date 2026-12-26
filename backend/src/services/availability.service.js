@@ -105,6 +105,7 @@ export const sendFillRequestToEmployees = async (month, year, employeeId = null)
    */
   const emailSent = emailResults.filter((result) => result?.sent).length;
   const emailSkipped = emailResults.length - emailSent;
+  const emailMissing = emailResults.filter(result => result.reason === "missing_email").length;
 
   if (!employeeId) {
     const admins = await model.getAdmins();
@@ -124,6 +125,7 @@ export const sendFillRequestToEmployees = async (month, year, employeeId = null)
     totalEmployees,
     emailSent,
     emailSkipped,
+    emailMissing,
   };
 };
 

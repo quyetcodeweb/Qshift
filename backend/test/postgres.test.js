@@ -15,8 +15,10 @@ test("Qshift API with an isolated PostgreSQL schema", async t => {
   process.env.SMTP_USER = "test@example.invalid";
   process.env.SMTP_PASS = "test";
   let otp;
+  const recipients = [];
   t.mock.method(nodemailer, "createTransport", () => ({
-    async sendMail({ text }) {
+    async sendMail({ to, text }) {
+      recipients.push(to);
       const code = text.match(/\b\d{6}\b/);
       if (code) otp = code[0];
     },
@@ -40,9 +42,23 @@ test("Qshift API with an isolated PostgreSQL schema", async t => {
   await client.query("CREATE SCHEMA " + schema);
   await client.query("SET LOCAL search_path TO " + schema);
   await applySchema(client);
+  // Emulate an older installation already marked as version 3, within this test schema only.
+  await client.query("SAVEPOINT older_market");
+  await client.query("ALTER TABLE market_policy RENAME TO saved_market_policy");
+  await client.query("ALTER TABLE shift_offers RENAME COLUMN claimant_id TO saved_claimant_id");
+  await client.query("DELETE FROM qshift_migrations WHERE version=4");
+  await applySchema(client);
+  assert.equal((await client.query("SELECT require_review FROM market_policy")).rows[0].require_review, true);
+  await client.query("SELECT claimant_id FROM shift_offers");
+  await client.query("ROLLBACK TO SAVEPOINT older_market");
+  await client.query("UPDATE market_policy SET require_review=false");
+  await client.query("DELETE FROM qshift_migrations WHERE version=4");
+  await applySchema(client);
+  assert.deepEqual((await client.query("SELECT require_review FROM market_policy")).rows, [{require_review:false}]);
+  await client.query("UPDATE market_policy SET require_review=true");
   await applySchema(client);
   assert.deepEqual((await client.query("SELECT version FROM qshift_migrations ORDER BY version"))
-    .rows.map((row) => row.version), [1, 2, 3]);
+    .rows.map((row) => row.version), [1, 2, 3, 4]);
 
   // All requests use the outer transaction, including API transactions via savepoints.
   const commands = { BEGIN: "SAVEPOINT api", COMMIT: "RELEASE SAVEPOINT api", ROLLBACK: "ROLLBACK TO SAVEPOINT api" };
@@ -131,7 +147,18 @@ test("Qshift API with an isolated PostgreSQL schema", async t => {
   const [year, month] = work_date.split("-").map(Number);
   const period = {month,year};
   const shift = {employee_id:a.employee_id, shift_id, work_date, role_id};
-  await api("/notifications/send","POST",{...period,employee_id:a.employee_id});
+  await query("SAVEPOINT no_mailbox");
+  await query("UPDATE employees SET email='  ' WHERE employee_id=$1", [b.employee_id]);
+  const before = recipients.length;
+  const skip = await api("/notifications/send","POST",{...period,employee_id:b.employee_id});
+  assert.equal(skip.emailSkipped,1);
+  assert.equal(skip.emailMissing,1);
+  assert.equal(recipients.length,before);
+  assert.ok((await api("/notifications","GET",undefined,bob)).some(item=>item.type==="AVAILABILITY_FILL_REQUEST"));
+  await query("ROLLBACK TO SAVEPOINT no_mailbox");
+  const sent = await api("/notifications/send","POST",{...period,employee_id:a.employee_id});
+  assert.equal(sent.emailSent,1);
+  assert.equal(recipients.at(-1),"0900000001@example.invalid");
   const qqWeek = await api("/ai/employee-chat","POST",{message:"Mình rảnh tất cả các buổi tối, riêng thứ 7 và chủ nhật rảnh cả ngày. Ngày 15 mình bận."},alice);
   assert.equal(qqWeek.actions[0].availability.time,"toi");
   assert.deepEqual(qqWeek.actions[0].availability.except,[15]);
@@ -152,6 +179,8 @@ test("Qshift API with an isolated PostgreSQL schema", async t => {
     availability:{[a.employee_id]:{[work_date]:[shift_id]}}, constraints:{},
   });
   assert.ok(generated.generated_shifts.length);
+  assert.equal(generated.scheduling_settings.balance_scheduling,true);
+  assert.equal(generated.scheduling_settings.prefer_consecutive_shifts,false);
   const other = await api("/roles", "POST", { role_name: "Unstaffed role" });
   const generateWithRole = (mode, required_count = 1, status = 200) =>
     api("/schedules/auto-generate", "POST", {

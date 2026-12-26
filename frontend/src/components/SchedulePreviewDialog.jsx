@@ -1,3 +1,4 @@
+import { modeSummary } from "../utils/scheduleModes";
 import { useCallback, useMemo, useState } from "react";
 import { Button } from "@material-tailwind/react/components/Button";
 import { Input } from "@material-tailwind/react/components/Input";
@@ -572,7 +573,7 @@ export default function SchedulePreviewDialog({
                 Xem trước lịch tháng {schedule.month}/{schedule.year}
               </Typography>
               <Typography className="mt-1 text-sm font-medium text-slate-500">
-                Có thể chỉnh trực tiếp trước khi lưu hoặc công bố.
+                {modeSummary(schedule.scheduling_settings)}
               </Typography>
             </div>
             <div className="flex items-center justify-between gap-3">

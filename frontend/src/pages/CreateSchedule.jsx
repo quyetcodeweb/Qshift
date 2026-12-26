@@ -1,3 +1,4 @@
+import { settingRows } from "../utils/scheduleModes";
 import { useLocation, useNavigate } from "react-router-dom";
 import { lazy, Suspense } from "react";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -48,28 +49,6 @@ const defaultSettings = {
   balance_by_workday: false,
   productivity_attention: false,
 };
-const settingRows = [
-  {
-    key: "balance_scheduling",
-    title: "Xếp lịch cân bằng",
-    note: "Phân bổ số ca đều hơn giữa các nhân viên, ưu tiên người đang có ít ca hơn.",
-  },
-  {
-    key: "prefer_consecutive_shifts",
-    title: "Ưu tiên liền ca",
-    note: "Ưu tiên xếp các ca liên tiếp cho cùng nhân viên để hạn chế lịch bị đứt quãng.",
-  },
-  {
-    key: "balance_by_workday",
-    title: "Cân bằng theo ngày làm",
-    note: "Ưu tiên chia đều số ngày làm, hữu ích khi một ngày có nhiều ca.",
-  },
-  {
-    key: "productivity_attention",
-    title: "Chú ý năng suất",
-    note: "Hạn chế xếp một nhân viên làm 3 ca liên tục khi vẫn còn nhân viên khác thay thế. Nếu không có người phù hợp, hệ thống vẫn xếp để tránh thiếu ca.",
-  },
-];
 
 function authHeaders() {
   const token = localStorage.getItem("token");
@@ -158,6 +137,7 @@ export default function CreateSchedule() {
   const [selectedSchedule, setSelectedSchedule] = useState(null);
   const [scheduleModalOpen, setScheduleModalOpen] = useState(Boolean(assignEmployee));
   const [shiftModalOpen, setShiftModalOpen] = useState(false);
+  const [settingsBusy, setSettingsBusy] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [openAutoScheduleModal, setOpenAutoScheduleModal] = useState(false);
   const [autoSetup, setAutoSetup] = useState({ months: {} });
@@ -213,16 +193,21 @@ export default function CreateSchedule() {
     setEmployees(res.data || []);
   }, []);
 
-  const loadSettings = useCallback(async () => {
+  const loadSettings = async () => {
+    setSettingsBusy(true);
     try {
       const res = await axios.get(`${API_URL}/schedules/settings`, {
         headers: authHeaders(),
       });
       setScheduleSettings({ ...defaultSettings, ...(res.data || {}) });
+      setExpandedNote("");
+      setSettingsOpen(true);
     } catch {
-      setScheduleSettings(defaultSettings);
+      window.appPopup?.({ type: "error", title: "Không tải được cài đặt xếp lịch", message: "Vui lòng thử lại." });
+    } finally {
+      setSettingsBusy(false);
     }
-  }, []);
+  };
 
   useEffect(() => {
     fetchSchedules();
@@ -231,8 +216,7 @@ export default function CreateSchedule() {
   useEffect(() => {
     fetchShifts();
     fetchEmployees();
-    loadSettings();
-  }, [fetchEmployees, fetchShifts, loadSettings]);
+  }, [fetchEmployees, fetchShifts]);
 
   const filteredSchedules = useMemo(() => {
     const keyword = normalize(query);
@@ -646,6 +630,7 @@ export default function CreateSchedule() {
   };
 
   const saveSettings = async () => {
+    setSettingsBusy(true);
     try {
       await axios.post(`${API_URL}/schedules/settings`, scheduleSettings, {
         headers: authHeaders(),
@@ -657,7 +642,9 @@ export default function CreateSchedule() {
         message: "Thiết lập tạo lịch tự động đã được cập nhật.",
       });
     } catch (err) {
-      alert(err.response?.data?.message || "Không thể lưu cài đặt");
+      window.appPopup?.({ type: "error", title: err.response?.data?.message || "Không thể lưu cài đặt" });
+    } finally {
+      setSettingsBusy(false);
     }
   };
 
@@ -749,7 +736,8 @@ export default function CreateSchedule() {
           <div className="flex flex-wrap gap-2">
           <Button
             variant="outlined"
-            onClick={() => setSettingsOpen(true)}
+            onClick={loadSettings}
+            disabled={settingsBusy}
             className="flex items-center gap-2 rounded-md border-gray-300 bg-white px-4 py-2.5 normal-case text-gray-900"
           >
             <AdjustmentsHorizontalIcon className="h-5 w-5" />
@@ -1446,6 +1434,10 @@ export default function CreateSchedule() {
           </button>
         </DialogHeader>
         <DialogBody data-qs-dialog="body" className="space-y-3">
+          <p className="text-sm leading-6 text-slate-600">
+            Hệ thống xét đăng ký, vai trò, giới hạn và trùng giờ trước. Nếu bật nhiều tùy chọn,
+            hệ thống ưu tiên tránh 3 ca liền, rồi cân bằng ngày làm, số ca và ghép ca gần nhau.
+          </p>
           {settingRows.map((item) => (
             <div
               key={item.key}
@@ -1467,6 +1459,8 @@ export default function CreateSchedule() {
                   </button>
                 </div>
                 <Switch
+                  disabled={settingsBusy}
+                  aria-label={item.title}
                   checked={Boolean(scheduleSettings[item.key])}
                   onChange={() =>
                     setScheduleSettings((prev) => ({
@@ -1493,6 +1487,7 @@ export default function CreateSchedule() {
             Đóng
           </Button>
           <Button
+            disabled={settingsBusy}
             onClick={saveSettings}
             className="rounded-lg bg-indigo-600 normal-case"
           >
@@ -1529,7 +1524,6 @@ export default function CreateSchedule() {
               setOpenAutoScheduleModal(false);
               if (startAssistant) navigate(".", { replace: true, state: null });
             }}
-            scheduleSettings={scheduleSettings}
             onGenerate={(result) => {
               if (result?.month && result?.year) {
                 setViewMonth(String(result.month));

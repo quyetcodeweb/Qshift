@@ -98,8 +98,16 @@ export async function saveEmailPreferences(employeeId, prefs) {
   return normalized;
 }
 
+// Employee usernames are usually phone numbers. Accept only a single mailbox.
+export function recipientEmail(value) {
+  const email = typeof value === "string" ? value.trim() : "";
+  if (!email || email.length > 254 || email.includes("..")) return null;
+  return /^[^\s@,;:<>()"\\[\]]+@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/i.test(email) ? email : null;
+}
+
 export async function sendEmail({ to, subject, text, html }) {
-  if (!to) return { sent: false, reason: "missing_email" };
+  const recipient = recipientEmail(to);
+  if (!recipient) return { sent: false, reason: "missing_email" };
   const mailer = getTransporter();
   if (!mailer) {
     console.warn("[email] SMTP is not configured; skipped:", subject);
@@ -108,7 +116,7 @@ export async function sendEmail({ to, subject, text, html }) {
 
   await mailer.sendMail({
     from: process.env.SMTP_FROM || process.env.SMTP_USER,
-    to,
+    to: recipient,
     subject,
     text,
     html: html || `<p>${String(text || "").replace(/\n/g, "<br/>")}</p>`,
@@ -119,7 +127,7 @@ export async function sendEmail({ to, subject, text, html }) {
 export async function sendEmployeeEmail(employeeId, type, { subject, text, html }, connection = database) {
   if (!EMAIL_TYPES.includes(type)) return { sent: false, reason: "unknown_type" };
   const { rows } = await connection.query(
-    `SELECT COALESCE(NULLIF(e.email, ''), NULLIF(u.username, '')) AS email,
+    `SELECT COALESCE(NULLIF(btrim(e.email), ''), NULLIF(u.username, '')) AS email,
             p.${type} AS enabled
      FROM employees e
      LEFT JOIN users u ON u.user_id = e.user_id
@@ -129,7 +137,7 @@ export async function sendEmployeeEmail(employeeId, type, { subject, text, html 
     [employeeId],
   );
   const row = rows[0];
-  if (!row?.email) return { sent: false, reason: "missing_email" };
+  if (!recipientEmail(row?.email)) return { sent: false, reason: "missing_email" };
   const enabled = row.enabled === null || row.enabled === undefined ? DEFAULT_PREFS[type] : Boolean(row.enabled);
   if (!enabled) return { sent: false, reason: "disabled" };
   return sendEmail({ to: row.email, subject, text, html });

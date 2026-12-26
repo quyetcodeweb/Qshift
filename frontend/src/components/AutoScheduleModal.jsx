@@ -39,7 +39,6 @@ export default function AutoScheduleContent({
   onGenerate,
   startAssistant,
   onAssistantExit,
-  scheduleSettings,
   setup,
   setSetup,
 }) {
@@ -250,7 +249,6 @@ export default function AutoScheduleContent({
           role_requirements: plan.base,
           weekday_role_requirements: plan.weekdays,
           daily_role_requirements: plan.days,
-          scheduling_settings: scheduleSettings,
         },
         { headers: authHeaders() },
       );

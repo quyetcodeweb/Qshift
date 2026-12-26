@@ -476,7 +476,8 @@ export default function AvailabilityPage() {
       const sentCount = Number(res.data.count || 0);
       const existingCount = Number(res.data.existingCount || 0);
       const emailSent = Number(res.data.emailSent || 0);
-      const emailSkipped = Number(res.data.emailSkipped || 0);
+      const emailMissing = Number(res.data.emailMissing || 0);
+      const emailSkipped = Number(res.data.emailSkipped || 0) - emailMissing;
       const message = sentCount
         ? target === "selected"
           ? `Đã tạo yêu cầu cho ${selectedEmployee?.name || "nhân viên đã chọn"}.`
@@ -492,6 +493,7 @@ export default function AvailabilityPage() {
           message,
           existingCount ? `Đã bỏ qua ${existingCount} yêu cầu đang chờ nhân viên lưu lịch.` : "",
           sentCount && emailSent ? `Đã gửi email cho ${emailSent} nhân viên.` : "",
+          emailMissing ? `${emailMissing} nhân viên chưa có email hợp lệ. Họ vẫn nhận thông báo trong Qshift.` : "",
           sentCount && emailSkipped ? `${emailSkipped} email chưa gửi được; nhân viên vẫn nhận thông báo trong Qshift. Kiểm tra email hồ sơ, tùy chọn nhận email và cấu hình SMTP.` : "",
         ].filter(Boolean).join(" "),
       });

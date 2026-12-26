@@ -36,6 +36,8 @@ frontend đang trỏ đến một máy chủ khác.
 
 ## Kiểm thử
 
+Xem [kết quả kiểm thử 16 tổ hợp xếp lịch](docs/kiem-thu-xep-lich.md) để chọn chế độ phù hợp.
+
 Sau khi cài các gói trong `backend` và `frontend`, chạy `npm run check` tại thư mục gốc
 để kiểm tra mã, chạy kiểm thử và build frontend. Cũng có thể chạy riêng
 `npm run lint` hoặc `npm test` tại thư mục gốc.
@@ -85,7 +87,7 @@ hoặc quản trị viên tải thông báo. Thông báo có thể đến muộn
 
 **Cập nhật hệ thống.** Cài lại các gói ở cả hai thư mục bằng `npm --prefix backend ci` và
 `npm --prefix frontend ci`. Trước khi triển khai trên Vercel, chạy `npm --prefix backend run db:init`
-trên cơ sở dữ liệu đích để áp dụng migration 003. Máy chủ Node chạy thường trực tự áp dụng
+trên cơ sở dữ liệu đích để áp dụng các migration đến phiên bản 004. Máy chủ Node chạy thường trực tự áp dụng
 migration lúc khởi động. Triển khai frontend và backend cùng phiên bản.
 
 - **Hôm nay** hiển thị lịch theo giờ Việt Nam và dùng cùng kiểm tra chấm công, định vị của hệ thống.
