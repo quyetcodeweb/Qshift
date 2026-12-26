@@ -1,0 +1,289 @@
+.qq-launcher, .qq-panel {
+  position: fixed;
+  z-index: 40;
+  right: max(1rem, env(safe-area-inset-right));
+  font-family: var(--qs-font);
+  color: #252448;
+  --qq-violet: #5145bd;
+  --qq-bottom: calc(5rem + env(safe-area-inset-bottom));
+}
+
+.qq-launcher {
+  bottom: var(--qq-bottom);
+  display: grid;
+  place-items: center;
+  width: 60px;
+  height: 60px;
+  touch-action: none;
+  cursor: grab;
+  border-radius: 50%;
+  transition: scale .26s cubic-bezier(.2,.8,.28,1.4), background .2s;
+}
+.qq-launcher .qq-bird {
+  filter: drop-shadow(1px 1px 0 white) drop-shadow(-1px -1px 0 white) drop-shadow(0 5px 6px #30267538);
+}
+.qq-launcher[data-dragging="true"] { cursor: none; scale: 1; user-select: none; }
+.qq-launcher[data-dragging="true"] .qq-chat-mark { visibility: hidden; }
+.qq-launcher[data-dragging="true"] .qq-bird { transform: translate(var(--grip-x),var(--grip-y)); }
+.qq-launcher[data-dragging="true"] .qq-shadow { opacity: 0; }
+.qq-launcher[data-dragging="true"] .qq-wing { transform: rotate(72deg); }
+.qq-launcher[data-dragging="true"] .qq-head { transform: rotate(-9deg) translateX(-4px); }
+.qq-launcher[data-dragging="true"] .qq-face { transform: translate(3px,-3px); }
+.qq-launcher[aria-expanded="true"] {
+  cursor: pointer;
+  color: white;
+  background: var(--qq-violet);
+  box-shadow: 0 4px 16px #312b7b33;
+  width: 46px;
+  height: 46px;
+}
+.qq-launcher > svg:not(.qq-bird) { width: 22px; }
+.qq-chat-mark {
+  display: flex;
+  gap: 2px;
+  position: absolute;
+  right: -2px;
+  top: 0;
+  padding: 7px 5px;
+  border-radius: 12px 12px 12px 3px;
+  background: white;
+  box-shadow: 0 2px 8px #2f266431;
+  pointer-events: none;
+}
+.qq-chat-mark i { width: 3px; height: 3px; border-radius: 50%; background: var(--qq-violet); }
+.qq-chat-mark i:nth-child(2) { background: #199689; }
+.qq-chat-mark i:last-child { background: #ec8746; }
+
+.qq-panel {
+  bottom: calc(var(--qq-bottom) + 58px);
+  display: flex;
+  flex-direction: column;
+  width: min(430px, 100vw - 2rem);
+  height: min(664px, 100dvh - var(--qq-bottom) - 74px);
+  overflow: hidden;
+  background: white;
+  border: 1px solid #e4e3f1;
+  border-radius: 24px;
+  box-shadow: 0 20px 65px -12px #231c5f38, 0 6px 20px #26205910;
+  transform-origin: bottom right;
+  font-size: .875rem;
+  line-height: 1.5;
+}
+.qq-panel button {
+  transition: color .2s, background-color .2s, border-color .2s, scale .18s, box-shadow .2s;
+}
+.qq-panel button:disabled { opacity: .55; cursor: not-allowed; }
+.qq-topbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 11px 14px;
+  border-bottom: 1px solid #e7e6f2;
+}
+.qq-topbar h2 { font-size: 1.08rem; font-weight: 800; line-height: 1.25; color: #362f86; }
+.qq-topbar p { color: #5f617c; font-weight: 500; font-size: .78rem; }
+.qq-topbar button {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 13px;
+  color: #62617e;
+}
+.qq-topbar button svg { width: 20px; }
+.qq-topbar button:enabled:hover { background: #e8e7fa; color: var(--qq-violet); }
+
+.qq-thread {
+  position: relative;
+  min-height: 0;
+  flex: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-anchor: none;
+  padding: 16px;
+  background: radial-gradient(ellipse at top right, #f1efff, transparent 60%), #f7f8fd;
+  scrollbar-width: thin;
+  scrollbar-color: #cccde2 transparent;
+}
+.qq-greeting {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 4px 18px;
+  text-wrap: pretty;
+}
+.qq-greeting::before {
+  content: "";
+  position: absolute;
+  width: 104px;
+  height: 96px;
+  background: radial-gradient(circle, #d6d3fb 1px, transparent 1.5px) 0 0 / 9px 9px;
+  border-radius: 50%;
+}
+.qq-greeting svg { position: relative; width: 28%; height: auto; }
+.qq-greeting h3 { font-size: 1.125rem; font-weight: 750; letter-spacing: -.035em; }
+.qq-greeting p { margin-top: .28rem; color: #565a79; }
+.qq-start, .qq-prompt {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 14px;
+  border-radius: 15px;
+  text-align: left;
+  font-weight: 600;
+}
+.qq-start { background: var(--qq-violet); color: white; box-shadow: 0 5px 12px #493abe22; }
+.qq-start:hover { background: #4436a9; box-shadow: 0 6px 15px #493abe33; }
+.qq-welcome button > svg { width: 20px; flex-shrink: 0; }
+.qq-welcome button > svg:last-child { width: 16px; margin-left: auto; }
+.qq-prompt-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 10px;
+  min-height: 36px;
+  padding-inline: 2px;
+  font-weight: 650;
+  font-size: .8125rem;
+  color: #656585;
+}
+.qq-prompt-heading button { display: flex; align-items: center; gap: 4px; color: var(--qq-violet); padding-block: 8px; }
+.qq-prompt-heading button[aria-expanded="true"] svg { rotate: 180deg; }
+.qq-prompt {
+  margin-top: 7px;
+  background-color: white;
+  border: 1px solid #e1e1f0;
+  color: #414263;
+  font-size: .84rem;
+}
+.qq-prompt svg:first-child { color: #645ace; }
+.qq-prompt svg:last-child { color: #79789a; }
+.qq-prompt:hover { border-color: #b6acee; background-color: #fafaff; color: #4436a9; }
+
+.qq-log { display: flex; flex-direction: column; gap: 18px; }
+.qq-incoming { display: flex; align-items: flex-start; gap: 6px; }
+.qq-thread > .qq-incoming { margin-top: 18px; }
+.qq-bubble, .qq-outgoing {
+  width: fit-content;
+  padding: 11px 14px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.qq-outgoing {
+  align-self: flex-end;
+  max-width: 86%;
+  color: white;
+  background: var(--qq-violet);
+  border-radius: 19px 19px 5px 19px;
+  box-shadow: 0 3px 10px #3c2ea31a;
+  white-space: pre-wrap;
+}
+.qq-bubble {
+  background: white;
+  border: 1px solid #e4e3f2;
+  border-radius: 5px 19px 19px 19px;
+  min-width: 0;
+  box-shadow: 0 4px 10px #37316907;
+}
+.qq-bubble .qq-thinking { font-weight: 550; font-size: .8125rem; color: #555574; }
+.qq-highlights { margin: 10px 0 0; padding: 8px 0 0 16px; border-top: 1px solid #ededf6; list-style: disc; }
+.qq-highlights li { padding: 3px 0; font-size: .8125rem; }
+.qq-highlights li::marker { color: #7164d3; }
+.qq-sources, .qq-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.qq-sources { color: #60617c; font-size: .75rem; }
+.qq-sources p { width: 100%; }
+.qq-sources span { padding: 2px 7px; border-radius: 6px; background: #f2f3fa; }
+.qq-hint { margin-top: 8px; font-size: .8rem; color: #60617c; }
+.qq-actions { --qq-delay: 240ms; }
+.qq-actions button {
+  border-radius: 11px;
+  border: 1px solid #d9d5fa;
+  background: #f5f4ff;
+  padding: 7px 10px;
+  font-size: .8rem;
+  font-weight: 650;
+  color: #4638ac;
+}
+.qq-actions button:hover { background: #ebe8ff; }
+.qq-footer { padding: 12px 14px; border-top: 1px solid #ebeaf4; }
+.qq-footer p { text-align: center; margin-top: 7px; font-size: .71rem; color: #686882; }
+.qq-composer {
+  display: flex;
+  align-items: end;
+  gap: 6px;
+  border-radius: 18px;
+  border: 1px solid #d8d7e9;
+  background: #fbfbff;
+  padding: 5px;
+  transition: border-color .24s, box-shadow .24s;
+}
+.qq-composer:focus-within { border-color: #8c81ec; box-shadow: 0 0 0 3px #6660d517; }
+.qq-composer textarea {
+  min-width: 0;
+  flex: 1;
+  padding: 9px;
+  line-height: 22px;
+  max-height: min(18dvh, 108px);
+  background: transparent;
+  resize: none;
+  outline: none;
+}
+.qq-composer textarea::placeholder { color: #686882; }
+.qq-composer button {
+  display: grid;
+  place-items: center;
+  border-radius: 14px;
+  width: 40px;
+  height: 40px;
+  overflow: hidden;
+  background: var(--qq-violet);
+  color: white;
+}
+.qq-composer button:enabled:hover { background: #4032a3; }
+
+@media (min-width: 1024px) {
+  .qq-panel, .qq-launcher { --qq-bottom: 1.5rem; }
+}
+@media (max-width: 639px), (max-height: 540px) {
+  .qq-panel {
+    bottom: max(8px, env(safe-area-inset-bottom));
+    right: 8px;
+    width: min(430px, 100vw - 16px);
+    height: calc(100dvh - 16px - env(safe-area-inset-bottom) - env(safe-area-inset-top));
+    border-radius: 20px;
+  }
+  .qq-topbar { padding: 7px 10px; }
+  .qq-launcher[aria-expanded="true"], .qq-footer p { display: none; }
+  .qq-greeting { gap: 8px; }
+  .qq-thread { padding: 12px; }
+  .qq-footer { padding: 9px; }
+  .qq-greeting h3 { font-size: 1rem; }
+  .qq-prompt { padding: 11px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .qq-launcher .qq-bird { transition: transform .22s cubic-bezier(.2,.9,.35,1.15); }
+  .qq-swing {
+    transform-origin: 100px 16px;
+    transform: rotate(var(--qq-tilt, 0deg));
+    transition: transform .32s cubic-bezier(.2,.8,.3,1.32);
+  }
+  .qq-grip { transform-origin: 100px 16px; animation: qq-grasp .25s ease-out; }
+  .qq-launcher[data-dragging="true"] .qq-left { animation: qq-flap .53s ease-in-out alternate infinite; }
+  .qq-launcher[data-dragging="true"] .qq-feet ellipse {
+    transform-box: fill-box;
+    transform-origin: center top;
+    animation: qq-kick .32s ease-in-out alternate infinite;
+  }
+  .qq-launcher[data-dragging="true"] .qq-feet ellipse + ellipse { animation-direction: alternate-reverse; }
+  .qq-thread > .qq-incoming { animation-delay: .12s; }
+  .qq-launcher[aria-expanded="false"] { animation: qq-rise .4s ease-out; }
+  .qq-launcher[data-dragging="false"]:hover { scale: 1.08; }
+  .qq-welcome button svg:last-child, .qq-composer button svg { transition: transform .22s; }
+  .qq-welcome :is(.qq-prompt,.qq-start):hover svg:last-child { transform: translate(2px,-2px); }
+  .qq-composer button:enabled:hover svg { transform: rotate(-34deg) translateX(2px); }
+}
+@keyframes qq-grasp { from { transform: translate(3px,-8px) scale(1.3); opacity: 0; } 70% { transform: scale(.9); } }
+@keyframes qq-flap { from { transform: rotate(-7deg); } to { transform: rotate(65deg); } }
+@keyframes qq-kick { from { translate: 0 -2px; rotate: -8deg; } to { translate: 0 6px; rotate: 16deg; } }

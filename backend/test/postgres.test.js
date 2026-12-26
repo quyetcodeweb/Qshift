@@ -39,6 +39,9 @@ test("Qshift API with an isolated PostgreSQL schema", async t => {
   await client.query("CREATE SCHEMA " + schema);
   await client.query("SET LOCAL search_path TO " + schema);
   await applySchema(client);
+  await applySchema(client);
+  assert.deepEqual((await client.query("SELECT version FROM qshift_migrations ORDER BY version"))
+    .rows.map((row) => row.version), [1, 2]);
 
   // All requests use the outer transaction, including API transactions via savepoints.
   const commands = { BEGIN: "SAVEPOINT api", COMMIT: "RELEASE SAVEPOINT api", ROLLBACK: "ROLLBACK TO SAVEPOINT api" };
@@ -83,9 +86,13 @@ test("Qshift API with an isolated PostgreSQL schema", async t => {
   admin = await login("admin", adminChange.newPassword);
   await api("/users/me/password-otp", "POST", {}, admin, 403);
   assert.equal(otp, undefined);
-  const employee = async phone => (await api("/employees","POST",{
-    phone, name: "Test "+phone, email: phone+"@example.invalid", hourly_rate: 25000, birth_date:"2000-01-01", status:"ACTIVE",
-  })).employee;
+  const employee = async phone => {
+    const name = "Test " + phone;
+    const { employee } = await api("/employees", "POST", {
+      phone, name, email: phone+"@example.invalid", hourly_rate: 25000, birth_date:"2000-01-01", status:"ACTIVE",
+    });
+    return { ...employee, name };
+  };
   const a = await employee("0900000001");
   const b = await employee("0900000002");
   const alice = await login(a.username, a.rawPassword);
@@ -137,14 +144,119 @@ test("Qshift API with an isolated PostgreSQL schema", async t => {
     availability:{[a.employee_id]:{[work_date]:[shift_id]}}, constraints:{},
   });
   assert.ok(generated.generated_shifts.length);
+  const other = await api("/roles", "POST", { role_name: "Unstaffed role" });
+  const generateWithRole = (mode, required_count = 1, status = 200) =>
+    api("/schedules/auto-generate", "POST", {
+      ...period,
+      shifts: [{ shift_id, required_employees: 1 }],
+      detailed_requirements: { [work_date]: { [shift_id]: 1 } },
+      role_requirements: {
+        [shift_id]: { [other.role_id]: { mode, required_count, role_name: "Unstaffed role" } },
+      },
+    }, admin, status);
+  const strict = await generateWithRole("required");
+  assert.equal(strict.generated_shifts.length, 0);
+  assert.equal(strict.stats.role_unfulfilled, 1);
+  const flexible = await generateWithRole("preferred");
+  assert.equal(flexible.generated_shifts[0].employee_id, a.employee_id);
+  assert.equal(flexible.generated_shifts[0].role_id, null);
+  assert.equal(flexible.stats.role_unfulfilled, 0);
+  const overflow = await generateWithRole("required", 2, 400);
+  assert.match(overflow.message, /Night.*2 vị trí/);
+  const templatePath = "/schedules/role-templates";
+  const daily = { [shift_id]: { [role_id]: { mode: "required", required_count: 1, role_name: "Test role" } } };
+  const template = { name: "Night", plan: { base: {}, days: { [work_date.slice(-2)]: daily } } };
+  await api(templatePath, "GET", undefined, alice, 403);
+  await api(templatePath, "POST", { name: "Invalid", plan: { base: {}, days: { 32: daily } } }, admin, 400);
+  const saved = await api(templatePath, "POST", template, admin, 201);
+  await api(templatePath, "POST", template, admin, 409);
+  const [stored] = await api(templatePath);
+  assert.deepEqual(stored.plan, template.plan);
+  const byDate = await api("/schedules/auto-generate", "POST", {
+    ...period, shifts: [{ shift_id }], detailed_requirements: { [work_date]: { [shift_id]: 1 } },
+    role_requirements: {}, daily_role_requirements: { [work_date]: stored.plan.days[work_date.slice(-2)] },
+  });
+  assert.equal(byDate.generated_shifts[0].role_name, "Test role");
+  await api(templatePath + "/" + saved.template_id, "DELETE");
+  const weekday = new Date(work_date + "T00:00:00Z").getUTCDay() || 7;
+  const full = {
+    base: {}, weekdays: { [weekday]: daily }, days: {},
+    staffing: { base: { [shift_id]: 3 }, weekdays: { [weekday]: { [shift_id]: 1 } }, days: {} },
+  };
+  const scheduleTemplate = await api(templatePath, "POST", { name: "Full", plan: full }, admin, 201);
+  const [reloaded] = await api(templatePath);
+  assert.deepEqual(reloaded.plan, full);
+  const byWeekday = await api("/schedules/auto-generate", "POST", {
+    ...period, shifts: [{ shift_id }], detailed_requirements: { [work_date]: reloaded.plan.staffing.weekdays[weekday] },
+    role_requirements: {}, weekday_role_requirements: reloaded.plan.weekdays,
+  });
+  assert.equal(byWeekday.generated_shifts[0].role_name, "Test role");
+  const previewPath = "/ai/preview-assist";
+  const preview = {
+    ...period, message: "Ca Night nếu thiếu người thì điền nhân viên " + a.name + " vào",
+    generated_shifts: [], assignment_details: byWeekday.assignment_details,
+  };
+  await api(previewPath, "POST", preview, alice, 403);
+  await api(previewPath, "POST", { ...preview, month: 13 }, admin, 400);
+  const recommendation = await api(previewPath, "POST", preview);
+  assert.equal(recommendation.additions.length, 1);
+  assert.equal(recommendation.additions[0].employee_id, a.employee_id);
+  assert.equal(recommendation.additions[0].role_id, role_id);
+  assert.equal(recommendation.additions[0].registered, true);
+  assert.equal((await query("SELECT * FROM schedules")).rows.length, 0);
+  await api(templatePath + "/" + scheduleTemplate.template_id, "DELETE");
+  assert.deepEqual(await api(templatePath), []);
   const draft = await api("/schedules/drafts","POST",{...period,name:"Test",shifts:[shift]});
   assert.equal((await api("/schedules/drafts/list"))[0].shift_count,1);
   await api("/schedules/drafts/"+draft.draft_id);
   await api("/schedules/publish","POST",{...period, shifts:[shift]});
+  const taken = await api(previewPath, "POST", preview);
+  assert.equal(taken.additions.length, 0);
+  assert.match(taken.report[0].detail, /Trùng giờ/);
   const range = {startDate:work_date,endDate:date(2)};
   const filter = "?" + new URLSearchParams(range);
   const [published] = await api("/schedules/current"+filter);
   assert.equal(published.work_date,work_date);
+  const chat = (message, schedule_context) =>
+    api("/ai/manager-chat", "POST", { message, schedule_context });
+  const tomorrowLabel = work_date.split("-").reverse().join("/");
+  const choosePerson = await chat("Ngày mai Minh bận, ai có thể làm thay?");
+  assert.equal(choosePerson.schedule_context.awaiting, "person");
+  const retryName = await chat("Minh", choosePerson.schedule_context);
+  assert.ok(retryName.actions.some(action => action.prompt === "NV " + a.employee_id));
+  const calendar = await chat("ê mai ngày mấy", retryName.schedule_context);
+  assert.ok(calendar.answer.includes(tomorrowLabel));
+  assert.equal(calendar.data_sources, undefined);
+  const myDay = await api("/ai/employee-chat", "POST", { message: "Mai thứ mấy?" }, alice);
+  assert.ok(myDay.answer.includes(tomorrowLabel));
+  const personal = await api("/ai/employee-chat", "POST", { message: "Mai tôi làm ca nào?" }, alice);
+  assert.ok(personal.highlights.some(line => line.includes("Night")));
+  const otherQuestion = await chat("Câu hỏi chưa rõ nội dung");
+  assert.doesNotMatch(otherQuestion.answer, /đã nhận câu hỏi|0 ca và 0 nhân viên/);
+  assert.deepEqual(otherQuestion.data_sources, []);
+  await api("/ai/manager-chat", "POST", { message: "Ai rảnh hôm nay?" }, alice, 403);
+  await api("/ai/schedule-input", "POST", { message: "Night 2" }, alice, 403);
+  const input = await api("/ai/schedule-input", "POST", { message: "Night 3 người, 1 Test role" });
+  assert.equal(input.shifts[0].count, 3);
+  assert.equal(input.shifts[0].rules[role_id].mode, "required");
+  const ask = await chat("Nhân viên " + a.name + " bận, ai có thể thay thế?");
+  assert.equal(ask.schedule_context.awaiting, "date");
+  const noReplacement = await chat(work_date, ask.schedule_context);
+  assert.match(noReplacement.highlights[0], /Chưa có người đúng vai trò/);
+  await query("INSERT INTO employee_availability (employee_id, shift_id, work_date) VALUES ($1,$2,$3)",
+    [b.employee_id, shift_id, work_date]);
+  await query("INSERT INTO employee_role_assignments (employee_id, role_id) VALUES ($1,$2)", [b.employee_id, role_id]);
+  const replacement = await chat(`Ngày ${work_date} nhân viên ${a.name} bận, có nhân viên nào khác thay thế không?`);
+  assert.ok(replacement.highlights[0].includes(b.name));
+  assert.ok(!replacement.highlights[0].includes(a.name));
+  const free = await chat("Ai đã đăng ký nhưng chưa được xếp ca ngày " + work_date + "?");
+  assert.ok(free.highlights[0].includes(b.name));
+  assert.ok(!free.highlights[0].includes(a.name));
+  const duty = await chat("Ai làm ngày " + work_date + "?");
+  assert.ok(duty.highlights[0].includes(a.name));
+  assert.ok(!duty.highlights[0].includes(b.name));
+  await query("DELETE FROM employee_availability WHERE employee_id=$1", [b.employee_id]);
+  await query("DELETE FROM employee_role_assignments WHERE employee_id=$1", [b.employee_id]);
   assert.equal((await api("/schedules/stats"+filter)).stats[0].total_hours,"8.00");
   assert.equal((await api("/schedules/export/preview","POST",range)).summary.scheduledCount,1);
   assert.equal((await api("/schedules/export","POST",range)).toString("ascii",0,2),"PK");

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@material-tailwind/react/components/Button";
 import { Dialog } from "./Dialog";
 import { Input } from "@material-tailwind/react/components/Input";
@@ -6,6 +6,7 @@ import { Spinner } from "@material-tailwind/react/components/Spinner";
 import { Typography } from "@material-tailwind/react/components/Typography";
 import axios from "axios";
 import { API_URL } from "../services/api";
+import { employeeOptionsForCell } from "../utils/shiftEmployees";
 
 function authHeaders() {
   const token = localStorage.getItem("token");
@@ -32,6 +33,7 @@ function ScrollSelect({
   options,
   onChange,
   placeholder = "Chọn",
+  disabled = false,
   className = "",
   buttonClassName = "",
 }) {
@@ -44,6 +46,7 @@ function ScrollSelect({
     <div className={`relative ${className}`}>
       <button
         type="button"
+        disabled={disabled}
         onClick={() => setOpen((current) => !current)}
         className={`flex h-10 w-full items-center justify-between rounded-md border border-slate-300 bg-white px-2 text-left text-sm font-medium outline-none transition focus:border-blue-600 ${buttonClassName}`}
       >
@@ -52,7 +55,7 @@ function ScrollSelect({
         </span>
         <span className="ml-2 shrink-0 text-xs text-slate-400">▾</span>
       </button>
-      {open && (
+      {open && !disabled && (
         <div className="absolute left-0 top-full z-50 mt-1 max-h-56 min-w-full overflow-y-auto overscroll-contain rounded-md border border-slate-200 bg-white py-1 shadow-xl">
           {options.map((option) => (
             <button
@@ -68,7 +71,9 @@ function ScrollSelect({
                   : "text-slate-700"
               }`}
             >
-              <span className="block truncate">{option.label}</span>
+              <span className="block whitespace-normal break-words">
+                {option.label}
+              </span>
             </button>
           ))}
         </div>
@@ -96,10 +101,12 @@ export default function DraftSchedulesModal({ open, onClose }) {
   const [viewMode, setViewMode] = useState("list");
   const [loading, setLoading] = useState(false);
   const [detailLoading, setDetailLoading] = useState(false);
+  const detailRequest = useRef(null);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState("");
   const [shifts, setShifts] = useState([]);
   const [employees, setEmployees] = useState([]);
+  const [availability, setAvailability] = useState({});
   const [roles, setRoles] = useState([]);
 
   const shiftOptions = useMemo(
@@ -172,20 +179,31 @@ export default function DraftSchedulesModal({ open, onClose }) {
           "Không thể tải dữ liệu chỉnh sửa",
       );
     });
+    return () => detailRequest.current?.abort();
   }, [fetchDrafts, loadBaseData, open]);
 
   const handleSelectDraft = async (draft) => {
+    detailRequest.current?.abort();
+    const controller = new AbortController();
+    detailRequest.current = controller;
+    const { signal } = controller;
     try {
       setDetailLoading(true);
       setNotice("");
       setSelectedDraft(draft);
       setDraftName(draft.name || "");
-      const res = await axios.get(
-        `${API_URL}/schedules/drafts/${draft.draft_id}`,
-        {
-          headers: authHeaders(),
-        },
-      );
+      const config = { headers: authHeaders(), signal };
+      const [res, availabilityRes] = await Promise.all([
+        axios.get(`${API_URL}/schedules/drafts/${draft.draft_id}`, config),
+        axios
+          .get(`${API_URL}/schedules/availability/${draft.month}/${draft.year}`, config)
+          .catch(() => null),
+      ]);
+      if (signal.aborted) return;
+      setAvailability(availabilityRes?.data?.availability || {});
+      if (!availabilityRes) {
+        setNotice("Không tải được thông tin đăng ký ca của nhân viên.");
+      }
       setItems(
         (res.data?.items || []).map((item) => ({
           ...item,
@@ -194,6 +212,7 @@ export default function DraftSchedulesModal({ open, onClose }) {
         })),
       );
     } catch (err) {
+      if (signal.aborted) return;
       setNotice(
         err.response?.data?.message ||
           err.message ||
@@ -201,7 +220,7 @@ export default function DraftSchedulesModal({ open, onClose }) {
       );
       setItems([]);
     } finally {
-      setDetailLoading(false);
+      if (!signal.aborted) setDetailLoading(false);
     }
   };
 
@@ -690,6 +709,13 @@ export default function DraftSchedulesModal({ open, onClose }) {
                                     Number(item.shift_id) ===
                                       Number(shift.shift_id),
                                 );
+                                const addOptions = employeeOptionsForCell(
+                                  employees,
+                                  cellItems,
+                                  availability,
+                                  dateStr,
+                                  shift.shift_id,
+                                );
                                 return (
                                   <td
                                     key={shift.shift_id}
@@ -733,14 +759,13 @@ export default function DraftSchedulesModal({ open, onClose }) {
                                         ))}
                                         <ScrollSelect
                                           value=""
-                                          options={[
-                                            {
-                                              value: "",
-                                              label: "+ Thêm nhân viên",
-                                            },
-                                            ...employeeOptions,
-                                          ]}
-                                          placeholder="+ Thêm nhân viên"
+                                          options={addOptions}
+                                          disabled={!addOptions.length}
+                                          placeholder={
+                                            addOptions.length
+                                              ? "+ Thêm nhân viên"
+                                              : "Hết nhân viên"
+                                          }
                                           onChange={(value) => {
                                             if (!value) return;
                                             const employee = employees.find(

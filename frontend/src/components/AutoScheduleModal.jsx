@@ -6,19 +6,27 @@ import { Option, Select } from "@material-tailwind/react/components/Select";
 import { Spinner } from "@material-tailwind/react/components/Spinner";
 import { Typography } from "@material-tailwind/react/components/Typography";
 import axios from "axios";
-import { InformationCircleIcon } from "@heroicons/react/24/outline";
+import RoleAllocationDialog from "./RoleAllocationDialog";
+import RoleTemplates from "./RoleTemplates";
+import StaffingTable from "./StaffingTable";
+import ScheduleAssistant from "./ScheduleAssistant";
+import { QQ } from "./QQ";
+import PreviewAssistant from "./PreviewAssistant";
+import { applyPreview } from "../utils/previewAssistant";
+import {
+  DAYS_OF_WEEK, emptyPlan, incrementDemand, monthDemand, recurringConfig, setValue,
+} from "../utils/shiftPlan";
+import {
+  describeAllocations, getMandatoryGaps, registrationWarnings, shortDate,
+} from "../utils/roleAllocation";
 import DraftSchedulesModal from "./DraftSchedulesModal";
 import { API_URL } from "../services/api";
+import {
+  employeeOptionsForCell,
+  isRegisteredForShift,
+} from "../utils/shiftEmployees";
 
-const DAYS_OF_WEEK = [
-  "Thứ 2",
-  "Thứ 3",
-  "Thứ 4",
-  "Thứ 5",
-  "Thứ 6",
-  "Thứ 7",
-  "Chủ nhật",
-];
+const blankSetup = { plan: emptyPlan, staffing: emptyPlan };
 const VIEW_MODES = [
   { value: "general", label: "Theo tuần" },
   { value: "detailed", label: "Theo ngày" },
@@ -31,10 +39,6 @@ function authHeaders() {
 
 function pad(value) {
   return String(value).padStart(2, "0");
-}
-
-function dateKey(year, month, day) {
-  return `${year}-${pad(month)}-${pad(day)}`;
 }
 
 function formatDate(value) {
@@ -69,57 +73,6 @@ function shiftsOverlap(first, second) {
 
 function normalizeCount(value) {
   return Math.max(0, Number.parseInt(value, 10) || 0);
-}
-
-function buildGeneralConfig(shifts) {
-  return DAYS_OF_WEEK.reduce((config, _day, dayIndex) => {
-    config[dayIndex] = {};
-    shifts.forEach((shift) => {
-      config[dayIndex][shift.shift_id] = 0;
-    });
-    return config;
-  }, {});
-}
-
-function buildDetailedFromGeneral({ generalConfig, shifts, month, year }) {
-  const daysInMonth = new Date(year, month, 0).getDate();
-  const detailed = {};
-
-  for (let day = 1; day <= daysInMonth; day += 1) {
-    const date = new Date(year, month - 1, day);
-    const dayIndex = (date.getDay() + 6) % 7;
-    const key = dateKey(year, month, day);
-    detailed[key] = {};
-    shifts.forEach((shift) => {
-      detailed[key][shift.shift_id] = normalizeCount(
-        generalConfig[dayIndex]?.[shift.shift_id],
-      );
-    });
-  }
-
-  return detailed;
-}
-
-function emptyRoleRequirements(shifts) {
-  return shifts.reduce((config, shift) => {
-    config[shift.shift_id] = {};
-    return config;
-  }, {});
-}
-
-function summarizeRoleConstraints(roleRequirements) {
-  return Object.values(roleRequirements).reduce(
-    (total, roleMap) =>
-      total +
-      Object.values(roleMap || {}).filter((config) => {
-        const count =
-          typeof config === "object" && config !== null
-            ? config.required_count
-            : config;
-        return Number(count) > 0;
-      }).length,
-    0,
-  );
 }
 
 function StatBox({ label, value, tone = "slate" }) {
@@ -173,194 +126,26 @@ function ScrollSelect({
             <button
               key={option.value || "__empty"}
               type="button"
+              disabled={option.disabled}
+              title={option.disabled ? "Nhân viên không có vai trò bắt buộc đang thiếu" : undefined}
               onClick={() => {
                 onChange(option.value);
                 setOpen(false);
               }}
-              className={`block w-full px-3 py-2 text-left text-sm font-semibold hover:bg-slate-50 ${
+              className={`block w-full px-3 py-2 text-left text-sm font-semibold hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 ${
                 String(option.value) === String(value)
                   ? "bg-blue-50 text-blue-700"
                   : "text-slate-700"
               }`}
             >
-              <span className="block truncate">{option.label}</span>
+              <span className="block whitespace-normal break-words">
+                {option.label}
+              </span>
             </button>
           ))}
         </div>
       )}
     </div>
-  );
-}
-
-function RoleRequirementsDialog({
-  open,
-  onClose,
-  roles,
-  shifts,
-  roleRequirements,
-  setRoleRequirement,
-  clearRoleRequirements,
-}) {
-  const [showPriorityHelp, setShowPriorityHelp] = useState(false);
-  return (
-    <Dialog data-qs-dialog="panel"
-      open={open}
-      handler={onClose}
-      size="lg"
-      className="w-[min(94vw,900px)] overflow-hidden rounded-md"
-    >
-      <div className="flex max-h-[68vh] flex-col overflow-hidden bg-white font-sans">
-        <div className="border-b border-slate-200 px-4 py-3 sm:px-5">
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <Typography variant="h6" className="font-semibold text-slate-950">
-                Ràng buộc vai trò
-              </Typography>
-              <Typography className="mt-1 text-sm font-medium text-slate-500">
-                Để trống nếu ca không cần giới hạn vai trò.
-              </Typography>
-            </div>
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => setShowPriorityHelp((open) => !open)}
-                title="Ưu tiên cao được xếp trước. Chọn Cao, Trung bình hoặc Thấp thay vì nhập số."
-                aria-expanded={showPriorityHelp}
-                className="flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-xs font-bold text-emerald-700 transition hover:bg-emerald-50 focus:outline-none focus:ring-2 focus:ring-emerald-200"
-              >
-                <InformationCircleIcon className="h-4 w-4" />
-                Hướng dẫn
-              </button>
-              <button
-                type="button"
-                onClick={onClose}
-                className="rounded-md px-3 py-2 text-sm font-bold text-slate-500 hover:bg-slate-100"
-              >
-                Đóng
-              </button>
-            </div>
-          </div>
-        </div>
-
-        <div className="flex-1 overflow-auto p-4 sm:p-5">
-          {showPriorityHelp && (
-            <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm leading-6 text-emerald-900">
-              <span className="font-bold">Cách dùng:</span> nhập số lượng cần có cho từng vai trò trong ca. Ưu tiên <span className="font-bold">Cao</span> được hệ thống xếp trước, tiếp theo là Trung bình rồi Thấp. Nếu không cần vai trò đó, đặt số lượng là 0.
-            </div>
-          )}
-          {roles.length === 0 ? (
-            <div className="rounded-md border border-dashed border-slate-200 p-8 text-center text-sm font-semibold text-slate-500">
-              Chưa có vai trò để cấu hình.
-            </div>
-          ) : (
-            <div className="overflow-auto rounded-md border border-slate-200 bg-white">
-              <table className="min-w-[720px] w-full text-sm">
-                <thead className="sticky top-0 bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
-                  <tr>
-                    <th className="w-44 px-3 py-3">Ca</th>
-                          {roles.map((role) => (
-                      <th key={role.role_id} className="px-3 py-3 text-center">
-                        <span className="block max-w-28 truncate normal-case">
-                          {role.role_name}
-                        </span>
-                        <span className="mt-1 block text-[10px] normal-case text-slate-400">
-                          SL / ưu tiên
-                        </span>
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {shifts.map((shift) => (
-                    <tr key={shift.shift_id}>
-                      <td className="px-3 py-3">
-                        <div className="font-semibold text-slate-900">
-                          {shift.shift_name}
-                        </div>
-                        <div className="text-xs font-medium text-slate-500">
-                          {formatTime(shift.start_time)} -{" "}
-                          {formatTime(shift.end_time)}
-                        </div>
-                      </td>
-                          {roles.map((role) => (
-                        <td
-                          key={role.role_id}
-                          className="px-3 py-3 text-center"
-                        >
-                          <div className="flex justify-center gap-1">
-                            <input
-                              type="number"
-                              min="0"
-                              value={
-                                roleRequirements[shift.shift_id]?.[
-                                  role.role_id
-                                ]?.required_count ??
-                                roleRequirements[shift.shift_id]?.[
-                                  role.role_id
-                                ] ??
-                                0
-                              }
-                              onChange={(event) =>
-                                setRoleRequirement(
-                                  shift.shift_id,
-                                  role.role_id,
-                                  "required_count",
-                                  event.target.value,
-                                )
-                              }
-                              className="h-9 w-12 rounded-md border border-slate-300 bg-white px-2 text-center text-sm font-medium text-slate-950 outline-none focus:border-blue-600"
-                              title="Số lượng mong muốn"
-                            />
-                            <select
-                              value={
-                                roleRequirements[shift.shift_id]?.[
-                                  role.role_id
-                                ]?.priority || 1
-                              }
-                              onChange={(event) =>
-                                setRoleRequirement(
-                                  shift.shift_id,
-                                  role.role_id,
-                                  "priority",
-                                  event.target.value,
-                                )
-                              }
-                              className="h-9 w-[76px] rounded-md border border-slate-300 bg-white px-1 text-center text-xs font-semibold text-slate-950 outline-none focus:border-emerald-600"
-                              title="Cao được xếp trước, tiếp theo là Trung bình và Thấp"
-                              aria-label={`Ưu tiên vai trò ${role.role_name} cho ca ${shift.shift_name}`}
-                            >
-                              <option value="1">Cao</option>
-                              <option value="2">TB</option>
-                              <option value="3">Thấp</option>
-                            </select>
-                          </div>
-                        </td>
-                      ))}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-
-        <div className="flex flex-col gap-2 border-t border-slate-200 bg-slate-50 p-4 sm:flex-row sm:justify-end sm:px-5">
-          <Button
-            variant="outlined"
-            className="rounded-md border-slate-300 normal-case text-slate-700"
-            onClick={clearRoleRequirements}
-          >
-            Xóa ràng buộc
-          </Button>
-          <Button
-            className="rounded-md bg-green-600 normal-case"
-            onClick={onClose}
-          >
-            Áp dụng
-          </Button>
-        </div>
-      </div>
-    </Dialog>
   );
 }
 
@@ -378,6 +163,7 @@ function PreviewDialog({
   updateShift,
   removeShift,
   addShift,
+  setSchedule,
   onSaveDraft,
   onPublish,
   loading,
@@ -386,6 +172,8 @@ function PreviewDialog({
   const [previewMode, setPreviewMode] = useState("list");
   const [missingOnly, setMissingOnly] = useState(false);
   const [proposeSupplemental, setProposeSupplemental] = useState(false);
+  const [showAssistant, setShowAssistant] = useState(false);
+  const [undo, setUndo] = useState(null);
 
   const rows = useMemo(() => {
     const generated = schedule?.generated_shifts || [];
@@ -404,13 +192,8 @@ function PreviewDialog({
     [shifts],
   );
   const isAvailable = useCallback(
-    (employeeId, dateStr, shiftId) => {
-      const shiftIds =
-        availability?.[employeeId]?.[dateStr] ||
-        availability?.[String(employeeId)]?.[dateStr] ||
-        [];
-      return shiftIds.map(Number).includes(Number(shiftId));
-    },
+    (employeeId, dateStr, shiftId) =>
+      isRegisteredForShift(availability, employeeId, dateStr, shiftId),
     [availability],
   );
   const isAssignedToCell = useCallback(
@@ -449,21 +232,7 @@ function PreviewDialog({
           0,
           normalizeCount(detail.required) - assignedRows.length,
         );
-        const missingRoles = (detail.role_requirements || [])
-          .map((role) => {
-            const assignedForRole = assignedRows.filter(
-              (row) => Number(row.role_id) === Number(role.role_id),
-            ).length;
-            return {
-              ...role,
-              assigned: assignedForRole,
-              shortfall: Math.max(
-                0,
-                normalizeCount(role.required) - assignedForRole,
-              ),
-            };
-          })
-          .filter((role) => normalizeCount(role.shortfall) > 0);
+        const missingRoles = getMandatoryGaps(detail.role_requirements || [], assignedRows);
         const roleMissingCount = missingRoles.reduce(
           (sum, role) => sum + normalizeCount(role.shortfall),
           0,
@@ -491,6 +260,7 @@ function PreviewDialog({
           start_time: shift?.start_time,
           end_time: shift?.end_time,
           missingCount,
+          onlyMandatory: roleMissingCount > 0 && roleMissingCount >= missingCount,
           displayMissingCount: Math.max(missingCount, roleMissingCount),
           missingRoles,
           availableOtherRoleEmployees,
@@ -670,7 +440,8 @@ function PreviewDialog({
     const employee = employees.find(
       (item) => Number(item.employee_id) === Number(employeeId),
     );
-    if (!employee) return;
+    if (!employee || isAssignedToCell(employeeId, dateStr, shift.shift_id)) return;
+    if (roleId && !employeeHasRole(employeeId, roleId)) return;
 
     addShift({
       employee_id: Number(employee.employee_id),
@@ -690,15 +461,9 @@ function PreviewDialog({
     const role = missingItem?.missingRoles?.find((item) =>
       employeeHasRole(employeeId, item.role_id),
     );
-    return role || missingItem?.missingRoles?.[0] || null;
+    return role || null;
   };
 
-  const employeeOptionLabel = (employee, dateStr, shiftId) => {
-    const availableAndUnassigned =
-      isAvailable(employee.employee_id, dateStr, shiftId) &&
-      !isAssignedToCell(employee.employee_id, dateStr, shiftId);
-    return `${employee.name}${availableAndUnassigned ? " (!)" : ""}`;
-  };
   const shiftOptions = shifts.map((shift) => ({
     value: shift.shift_id,
     label: shift.shift_name,
@@ -707,13 +472,16 @@ function PreviewDialog({
     { value: "", label: "Không chọn" },
     ...roles.map((role) => ({ value: role.role_id, label: role.role_name })),
   ];
-  const employeeOptionsFor = (dateStr, shiftId, placeholder = null) => [
-    ...(placeholder ? [{ value: "", label: placeholder }] : []),
-    ...employees.map((employee) => ({
-      value: employee.employee_id,
-      label: employeeOptionLabel(employee, dateStr, shiftId),
-    })),
-  ];
+  const employeeOptionsFor = (dateStr, shiftId, roleId, currentId) =>
+    employees
+      .filter(({ employee_id: id }) =>
+        Number(id) === Number(currentId) ||
+        (!isAssignedToCell(id, dateStr, shiftId) && (!roleId || employeeHasRole(id, roleId))),
+      )
+      .map(({ employee_id: id, name }) => ({
+        value: id,
+        label: isAvailable(id, dateStr, shiftId) ? `${name} (đăng ký)` : name,
+      }));
 
   const MissingBadge = ({ item }) => {
     if (!item) return null;
@@ -754,13 +522,20 @@ function PreviewDialog({
   const stats = useMemo(() => {
     const uniqueEmployees = new Set(rows.map((row) => row.employee_id)).size;
     const uniqueDates = new Set(rows.map((row) => row.work_date)).size;
+    const demand = Object.values(schedule?.assignment_details || {})
+      .reduce((sum, detail) => sum + Number(detail.required), 0);
+    const unfilled = missingItems.reduce((sum, item) => sum + item.missingCount, 0);
+    const mandatory = missingItems.reduce((sum, item) =>
+      sum + item.missingRoles.reduce((n, role) => n + role.shortfall, 0), 0);
     return {
       total: rows.length,
       employees: uniqueEmployees,
       dates: uniqueDates,
-      fulfillment: schedule?.stats?.fulfillment_rate || "100",
+      unfilled,
+      mandatory,
+      fulfillment: demand ? (100 * (demand - unfilled) / demand).toFixed(1) : "100",
     };
-  }, [rows, schedule]);
+  }, [rows, schedule, missingItems]);
 
   const employeeShiftStats = useMemo(() => {
     const counts = rows.reduce((map, row) => {
@@ -801,6 +576,15 @@ function PreviewDialog({
 
   if (!schedule) return null;
 
+  function applySuggestions(snapshot, additions) {
+    const next = applyPreview(schedule, snapshot, additions);
+    if (next === schedule) return;
+    setSchedule(current => current === snapshot ? next : current);
+    setUndo({ before: snapshot, after: next, count: additions.length });
+    setMissingOnly(false);
+    setShowAssistant(false);
+  }
+
   return (
     <Dialog data-qs-dialog="panel"
       open={open}
@@ -809,6 +593,9 @@ function PreviewDialog({
       dismiss={{ outsidePress: false, escapeKey: false }}
       className="w-[min(96vw,1080px)] overflow-hidden rounded-md"
     >
+      {showAssistant && open ? (
+        <PreviewAssistant schedule={schedule} onClose={() => setShowAssistant(false)} onApply={applySuggestions} />
+      ) : (
       <div className="relative flex max-h-[92dvh] min-h-0 flex-col overflow-hidden bg-white font-sans">
         {publishing && (
           <div
@@ -839,15 +626,26 @@ function PreviewDialog({
                 Có thể chỉnh trực tiếp trước khi lưu hoặc công bố.
               </Typography>
             </div>
-            <button
-              type="button"
-              onClick={onClose}
-              disabled={loading}
-              className="self-start rounded-md px-3 py-2 text-sm font-bold text-slate-500 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              Đóng
-            </button>
+            <div className="flex items-center justify-between gap-3">
+              <button type="button" disabled={loading} onClick={() => setShowAssistant(true)}
+                className="flex items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 py-1 pl-1 pr-3 text-sm font-bold text-indigo-800 hover:bg-indigo-100 disabled:opacity-50">
+                <QQ size={42} /> Chỉnh lịch với AI
+              </button>
+              <button type="button" onClick={onClose} disabled={loading}
+                className="rounded-md px-3 py-2 text-sm font-bold text-slate-500 hover:bg-slate-100 disabled:opacity-50">
+                Đóng
+              </button>
+            </div>
           </div>
+          {undo?.after === schedule && (
+            <div role="status" className="mt-2 flex items-center gap-3 rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-900">
+              QQ đã thêm {undo.count} lượt vào bản xem trước.
+              <button type="button" className="font-bold underline" disabled={loading} onClick={() => {
+                setSchedule(current => current === undo.after ? undo.before : current);
+                setUndo(null);
+              }}>Hoàn tác</button>
+            </div>
+          )}
         </div>
 
         <div className="flex min-h-0 flex-1 flex-col overflow-auto p-3 sm:p-5">
@@ -888,12 +686,9 @@ function PreviewDialog({
             )}
           </div>
 
-          {(schedule.stats?.unfulfilled > 0 ||
-            schedule.stats?.role_unfulfilled > 0) && (
+          {(stats.unfilled > 0 || stats.mandatory > 0) && (
             <div className="mb-4 rounded-md border border-orange-200 bg-orange-50 p-3 text-sm font-semibold text-orange-800">
-              Còn {schedule.stats?.unfulfilled || 0} ca thiếu và{" "}
-              {schedule.stats?.role_unfulfilled || 0} vị trí vai trò chưa đáp
-              ứng.
+              Còn thiếu {stats.unfilled} người. Có {stats.mandatory} vị trí bắt buộc chưa đúng vai trò.
             </div>
           )}
 
@@ -956,6 +751,9 @@ function PreviewDialog({
                       const slot = item.slot;
                       const shift =
                         shiftsById.get(Number(slot.shift_id)) || slot;
+                      const candidates = employeeOptionsFor(
+                        slot.dateStr, slot.shift_id, slot.role_id,
+                      );
 
                       return (
                         <tr
@@ -1000,12 +798,9 @@ function PreviewDialog({
                                   selectedRole?.role_name,
                                 );
                               }}
-                              options={employeeOptionsFor(
-                                slot.dateStr,
-                                slot.shift_id,
-                                "Chọn nhân viên bù",
-                              )}
-                              placeholder="Chọn nhân viên bù"
+                              options={candidates}
+                              disabled={!candidates.length}
+                              placeholder={candidates.length ? "Chọn nhân viên bù" : "Không có người phù hợp"}
                               className="w-44"
                               buttonClassName="border-red-300 font-semibold text-red-900 focus:border-red-600"
                             />
@@ -1112,6 +907,8 @@ function PreviewDialog({
                             options={employeeOptionsFor(
                               row.work_date,
                               row.shift_id,
+                              row.role_id,
+                              row.employee_id,
                             )}
                             className="w-44"
                             buttonClassName="border-slate-300"
@@ -1135,7 +932,10 @@ function PreviewDialog({
                                 role_name: selected?.role_name || null,
                               });
                             }}
-                            options={roleOptions}
+                            options={roleOptions.filter(({ value }) =>
+                              !value || Number(value) === Number(row.role_id) ||
+                              employeeHasRole(row.employee_id, value),
+                            )}
                             className="w-36"
                             buttonClassName="border-slate-300"
                           />
@@ -1194,9 +994,22 @@ function PreviewDialog({
                             String(row.work_date).slice(0, 10) === dateStr &&
                             Number(row.shift_id) === Number(shift.shift_id),
                         );
+                        const addOptions = employeeOptionsForCell(
+                          employees,
+                          assigned,
+                          availability,
+                          dateStr,
+                          shift.shift_id,
+                        );
                         const missingItem = missingByCell.get(
                           `${dateStr}_${shift.shift_id}`,
                         );
+                        if (missingItem?.onlyMandatory) {
+                          for (const option of addOptions) {
+                            option.disabled = !suggestedRoleForEmployee(missingItem, option.value);
+                          }
+                        }
+                        const canAdd = addOptions.some((option) => !option.disabled);
                         return (
                           <td
                             key={shift.shift_id}
@@ -1266,12 +1079,13 @@ function PreviewDialog({
                                       selectedRole?.role_name,
                                     );
                                   }}
-                                  options={employeeOptionsFor(
-                                    dateStr,
-                                    shift.shift_id,
-                                    "+ Thêm nhân viên",
-                                  )}
-                                  placeholder="+ Thêm nhân viên"
+                                  options={addOptions}
+                                  disabled={!canAdd}
+                                  placeholder={
+                                    canAdd
+                                      ? "+ Thêm nhân viên"
+                                      : "Không có người phù hợp"
+                                  }
                                   className="mt-1 w-full"
                                   buttonClassName="h-8 border-slate-200 px-2 text-xs font-bold text-blue-700 shadow-sm"
                                 />
@@ -1339,6 +1153,7 @@ function PreviewDialog({
           </div>
         </div>
       </div>
+      )}
     </Dialog>
   );
 }
@@ -1346,22 +1161,74 @@ function PreviewDialog({
 export default function AutoScheduleContent({
   onClose: closeModal,
   onGenerate,
+  startAssistant,
+  onAssistantExit,
   scheduleSettings,
+  setup,
+  setSetup,
 }) {
-  const [month, setMonth] = useState(new Date().getMonth() + 1);
-  const [year, setYear] = useState(new Date().getFullYear());
+  const now = new Date();
+  const period = setup.period || `${now.getFullYear()}-${pad(now.getMonth() + 1)}`;
+  const [year, month] = period.split("-").map(Number);
+  const current = setup.months[period] || blankSetup;
+  const { plan, staffing } = current;
+  const [showTemplates, setShowTemplates] = useState(false);
+  const [assistantOpen, setAssistantOpen] = useState(false);
+
+  function exitAssistant() {
+    setAssistantOpen(false);
+    onAssistantExit();
+  }
+
+  async function acceptAssistant(target, config, generate) {
+    const [targetYear, targetMonth] = target.split("-").map(Number);
+    if (generate) {
+      const error = await generatePreview(targetYear, targetMonth, config);
+      if (error) return error;
+    }
+    setSetup((prev) => ({
+      period: target,
+      months: { ...prev.months, [period]: current, [target]: config },
+    }));
+    setNotice("");
+    exitAssistant();
+  }
+
+  function updateSetup(changes) {
+    setSetup((prev) => ({
+      period,
+      months: {
+        ...prev.months,
+        [period]: { ...(prev.months[period] || blankSetup), ...changes },
+      },
+    }));
+  }
+
+  function changePeriod(nextYear, nextMonth) {
+    const key = `${nextYear}-${pad(nextMonth)}`;
+    if (key === period) return;
+    setSetup({
+      period: key,
+      months: {
+        ...setup.months,
+        [period]: current,
+        [key]: setup.months[key] || recurringConfig(current),
+      },
+    });
+    setNotice("");
+  }
+
   const [shifts, setShifts] = useState([]);
   const [roles, setRoles] = useState([]);
   const [employees, setEmployees] = useState([]);
   const [employeeRoles, setEmployeeRoles] = useState({});
   const [availability, setAvailability] = useState({});
+  const [dataStatus, setDataStatus] = useState("loading");
+  const [refreshCount, setRefreshCount] = useState(0);
   const [configMode, setConfigMode] = useState("general");
-  const [generalConfig, setGeneralConfig] = useState({});
-  const [detailedConfig, setDetailedConfig] = useState({});
-  const [roleRequirements, setRoleRequirements] = useState({});
   const [generatedSchedule, setGeneratedSchedule] = useState(null);
   const [draftName, setDraftName] = useState("");
-  const [roleDialogOpen, setRoleDialogOpen] = useState(false);
+  const [roleDialog, setRoleDialog] = useState(null);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [showDraftModal, setShowDraftModal] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -1369,10 +1236,16 @@ export default function AutoScheduleContent({
   const [loadingBaseData, setLoadingBaseData] = useState(false);
   const [notice, setNotice] = useState("");
 
-  const roleConstraintCount = useMemo(
-    () => summarizeRoleConstraints(roleRequirements),
-    [roleRequirements],
-  );
+  const demand = useMemo(() => monthDemand(staffing, shifts, year, month),
+    [staffing, shifts, year, month]);
+  const allocations = useMemo(() => describeAllocations(shifts, demand, plan.base, plan.days, plan.weekdays),
+    [shifts, demand, plan]);
+  const roleConstraintCount = allocations.filter((item) => item.total > 0 || item.customCount).length;
+  const allocationProblem = allocations.find((item) => item.warning);
+  const coverageStatus = loadingBaseData ? "loading" : dataStatus;
+  const warnings = useMemo(() => coverageStatus === "ready"
+    ? registrationWarnings(allocations, plan, availability, employeeRoles) : [],
+    [coverageStatus, allocations, plan, availability, employeeRoles]);
 
   const fetchBaseData = useCallback(async () => {
     try {
@@ -1388,23 +1261,7 @@ export default function AutoScheduleContent({
       setShifts(shiftList);
       setRoles(roleRes.data || []);
       setEmployees(employeeList);
-      setGeneralConfig(buildGeneralConfig(shiftList));
-      setRoleRequirements(emptyRoleRequirements(shiftList));
 
-      const roleResults = await Promise.allSettled(
-        employeeList.map((employee) =>
-          axios.get(`${API_URL}/roles/employee/${employee.employee_id}`, {
-            headers: authHeaders(),
-          }),
-        ),
-      );
-      setEmployeeRoles(
-        roleResults.reduce((map, result, index) => {
-          map[employeeList[index].employee_id] =
-            result.status === "fulfilled" ? result.value.data || [] : [];
-          return map;
-        }, {}),
-      );
     } catch (err) {
       setNotice(
         err.response?.data?.message || "Không thể tải dữ liệu cấu hình",
@@ -1414,42 +1271,42 @@ export default function AutoScheduleContent({
     }
   }, []);
 
-  const fetchAvailability = useCallback(async () => {
-    try {
-      const res = await axios.get(
-        `${API_URL}/schedules/availability/${month}/${year}`,
-        {
-          headers: authHeaders(),
-        },
-      );
-      setAvailability(res.data.availability || {});
-    } catch {
-      setAvailability({});
-    }
-  }, [month, year]);
-
   useEffect(() => {
     fetchBaseData();
   }, [fetchBaseData]);
 
   useEffect(() => {
-    fetchAvailability();
-  }, [fetchAvailability]);
-
-  useEffect(() => {
-    if (!shifts.length) return;
-    setDetailedConfig(
-      buildDetailedFromGeneral({ generalConfig, shifts, month, year }),
-    );
-  }, [generalConfig, month, shifts, year]);
+    const controller = new AbortController();
+    const config = { headers: authHeaders(), signal: controller.signal };
+    async function loadRegistrations() {
+      setDataStatus("loading");
+      setAvailability({});
+      setEmployeeRoles({});
+      const [registrations, assignments] = await Promise.allSettled([
+        axios.get(`${API_URL}/schedules/availability/${month}/${year}`, config),
+        axios.get(`${API_URL}/roles/employee-assignments`, config),
+      ]);
+      if (controller.signal.aborted) return;
+      const byEmployee = {};
+      for (const role of assignments.value?.data || []) {
+        (byEmployee[role.employee_id] ??= []).push(role);
+      }
+      setEmployeeRoles(byEmployee);
+      setAvailability(registrations.value?.data?.availability || {});
+      setDataStatus(registrations.status === "fulfilled" && assignments.status === "fulfilled"
+        ? "ready" : "error");
+    }
+    loadRegistrations();
+    return () => controller.abort();
+  }, [month, year, refreshCount]);
 
   const resetConfig = async () => {
-    const hasConfiguredDemand = Object.values(configMode === "general" ? generalConfig : detailedConfig)
-      .some((dayConfig) => Object.values(dayConfig || {}).some((value) => normalizeCount(value) > 0));
-    if (hasConfiguredDemand) {
+    const hasConfiguredDemand = Object.values(demand)
+      .some((day) => Object.values(day).some((count) => count > 0));
+    if (hasConfiguredDemand || roleConstraintCount) {
       const resetOptions = {
         title: "Đặt lại cấu hình",
-        message: "Xóa toàn bộ số lượng nhân sự và ràng buộc vai trò hiện tại?",
+        message: "Xóa toàn bộ số lượng nhân sự và phân bổ vai trò hiện tại?",
         confirmText: "Đặt lại",
         cancelText: "Giữ lại",
         type: "warning",
@@ -1460,150 +1317,26 @@ export default function AutoScheduleContent({
       if (!confirmed) return;
     }
 
-    const nextGeneral = buildGeneralConfig(shifts);
-    setGeneralConfig(nextGeneral);
-    setDetailedConfig(
-      buildDetailedFromGeneral({
-        generalConfig: nextGeneral,
-        shifts,
-        month,
-        year,
-      }),
-    );
-    setRoleRequirements(emptyRoleRequirements(shifts));
+    updateSetup(blankSetup);
+    setNotice("");
   };
 
-  const incrementAllRequirements = () => {
-    if (configMode === "general") {
-      setGeneralConfig((current) => {
-        const nextGeneral = buildGeneralConfig(shifts);
-        DAYS_OF_WEEK.forEach((_day, dayIndex) => {
-          shifts.forEach((shift) => {
-            nextGeneral[dayIndex][shift.shift_id] =
-              normalizeCount(current[dayIndex]?.[shift.shift_id]) + 1;
-          });
-        });
-        return nextGeneral;
-      });
-      return;
-    }
-
-    setDetailedConfig((current) => {
-      const baseDetailed = Object.keys(current).length
-        ? current
-        : buildDetailedFromGeneral({ generalConfig, shifts, month, year });
-
-      return Object.entries(baseDetailed).reduce(
-        (nextDetailed, [dateStr, dayConfig]) => {
-          nextDetailed[dateStr] = {};
-          shifts.forEach((shift) => {
-            nextDetailed[dateStr][shift.shift_id] =
-              normalizeCount(dayConfig?.[shift.shift_id]) + 1;
-          });
-          return nextDetailed;
-        },
-        {},
-      );
-    });
+  const setCount = (scope, id, value) => {
+    const next = value === null ? null : normalizeCount(value);
+    updateSetup({ staffing: setValue(staffing, id, scope, next) });
   };
 
-  const setGeneralValue = (dayIndex, shiftId, value) => {
-    setGeneralConfig((current) => ({
-      ...current,
-      [dayIndex]: {
-        ...current[dayIndex],
-        [shiftId]: normalizeCount(value),
-      },
-    }));
-  };
-
-  const setDetailedValue = (dateStr, shiftId, value) => {
-    setDetailedConfig((current) => ({
-      ...current,
-      [dateStr]: {
-        ...current[dateStr],
-        [shiftId]: normalizeCount(value),
-      },
-    }));
-  };
-
-  const setRoleRequirement = (shiftId, roleId, field, value) => {
-    setRoleRequirements((current) => ({
-      ...current,
-      [shiftId]: {
-        ...current[shiftId],
-        [roleId]: {
-          ...(typeof current[shiftId]?.[roleId] === "object"
-            ? current[shiftId]?.[roleId]
-            : { required_count: normalizeCount(current[shiftId]?.[roleId]) }),
-          [field]:
-            field === "priority"
-              ? Math.max(1, normalizeCount(value) || 1)
-              : normalizeCount(value),
-        },
-      },
-    }));
-  };
-
-  const clearRoleRequirements = () => {
-    setRoleRequirements(emptyRoleRequirements(shifts));
-  };
-
-  const buildRolePayload = () => {
-    if (roleConstraintCount === 0) return {};
-
-    return Object.entries(roleRequirements).reduce(
-      (payload, [shiftId, roleMap]) => {
-        const rolesForShift = Object.entries(roleMap || {}).reduce(
-          (rolePayload, [roleId, config]) => {
-            const requiredCount = normalizeCount(
-              typeof config === "object" && config !== null
-                ? config.required_count
-                : config,
-            );
-            if (requiredCount > 0) {
-              const role = roles.find(
-                (item) => Number(item.role_id) === Number(roleId),
-              );
-              rolePayload[Number(roleId)] = {
-                required_count: requiredCount,
-                priority:
-                  typeof config === "object" && config !== null
-                    ? Math.max(1, normalizeCount(config.priority) || 1)
-                    : 1,
-                role_name: role?.role_name,
-              };
-            }
-            return rolePayload;
-          },
-          {},
-        );
-
-        if (Object.keys(rolesForShift).length > 0) {
-          payload[Number(shiftId)] = rolesForShift;
-        }
-        return payload;
-      },
-      {},
-    );
-  };
-
-  const configForGeneration = () => {
-    if (configMode === "general") {
-      return buildDetailedFromGeneral({ generalConfig, shifts, month, year });
-    }
-    return detailedConfig;
-  };
-
-  const handleGenerate = async () => {
-    const detailed = configForGeneration();
+  const generatePreview = async (year, month, { staffing, plan }) => {
+    const detailed = monthDemand(staffing, shifts, year, month);
+    const issue = describeAllocations(shifts, detailed, plan.base, plan.days, plan.weekdays)
+      .find((item) => item.warning);
+    if (issue) return issue.warning;
     const hasRequirement = Object.values(detailed).some((dayConfig) =>
       Object.values(dayConfig || {}).some((count) => Number(count) > 0),
     );
 
     if (!hasRequirement) {
-      setNotice("Hãy nhập số người cần xếp cho ít nhất một ca.");
-      return;
+      return "Hãy nhập số người cần xếp cho ít nhất một ca.";
     }
 
     const normalizedDetailed = Object.entries(detailed).reduce(
@@ -1640,9 +1373,10 @@ export default function AutoScheduleContent({
           year,
           shifts: shiftsWithRequirements,
           detailed_requirements: normalizedDetailed,
-          role_requirements: buildRolePayload(),
+          role_requirements: plan.base,
+          weekday_role_requirements: plan.weekdays,
+          daily_role_requirements: plan.days,
           scheduling_settings: scheduleSettings,
-          availability,
         },
         { headers: authHeaders() },
       );
@@ -1657,9 +1391,7 @@ export default function AutoScheduleContent({
       setDraftName(`Lịch tháng ${month}/${year}`);
       setPreviewOpen(true);
     } catch (err) {
-      setNotice(
-        err.response?.data?.message || err.message || "Không thể tạo lịch",
-      );
+      return err.response?.data?.message || err.message || "Không thể tạo lịch";
     } finally {
       setLoading(false);
     }
@@ -1777,19 +1509,8 @@ export default function AutoScheduleContent({
     }
   };
 
-  const detailedRows = useMemo(
-    () =>
-      Object.entries(detailedConfig)
-        .sort(([dateA], [dateB]) => dateA.localeCompare(dateB))
-        .map(([dateStr, dayConfig]) => ({ dateStr, dayConfig })),
-    [detailedConfig],
-  );
-
   const configurationSummary = useMemo(() => {
-    const configuration = configMode === "general"
-      ? buildDetailedFromGeneral({ generalConfig, shifts, month, year })
-      : detailedConfig;
-    const entries = Object.values(configuration);
+    const entries = Object.values(demand);
     const requiredSlots = entries.reduce(
       (total, dayConfig) => total + Object.values(dayConfig || {}).reduce(
         (dayTotal, value) => dayTotal + normalizeCount(value),
@@ -1802,7 +1523,14 @@ export default function AutoScheduleContent({
     ).length;
 
     return { activeDays, requiredSlots };
-  }, [configMode, detailedConfig, generalConfig, month, shifts, year]);
+  }, [demand]);
+
+  if ((assistantOpen || startAssistant) && shifts.length > 0 && !loadingBaseData) {
+    return (
+      <ScheduleAssistant period={period} setup={setup} shifts={shifts} roles={roles}
+        loading={loading} onExit={exitAssistant} onAccept={acceptAssistant} />
+    );
+  }
 
   return (
     <>
@@ -1818,13 +1546,17 @@ export default function AutoScheduleContent({
                 lưu.
               </Typography>
             </div>
-            <button
-              type="button"
-              onClick={closeModal}
-              className="self-start rounded-md px-3 py-2 text-sm font-bold text-gray-800 hover:bg-red-50 lg:px-2 lg:py-1"
-            >
-              Đóng
-            </button>
+            <div className="flex items-center justify-between gap-3">
+              <button type="button" disabled={loadingBaseData || !shifts.length || loading}
+                onClick={() => setAssistantOpen(true)}
+                className="flex items-center gap-2 rounded-xl border border-indigo-200 bg-white py-1 pl-1 pr-3 text-sm font-semibold text-indigo-800 shadow-sm transition hover:border-indigo-400 hover:shadow-md disabled:opacity-50">
+                <QQ size={42} /> Xếp lịch với AI
+              </button>
+              <button type="button" onClick={closeModal}
+                className="rounded-md px-3 py-2 text-sm font-bold text-gray-800 hover:bg-red-50">
+                Đóng
+              </button>
+            </div>
           </div>
         </div>
 
@@ -1837,7 +1569,7 @@ export default function AutoScheduleContent({
                     <Select
                       label="Tháng"
                       value={String(month)}
-                      onChange={(value) => setMonth(Number(value))}
+                      onChange={(value) => changePeriod(year, Number(value))}
                     >
                       {Array.from({ length: 12 }, (_, index) => (
                         <Option key={index + 1} value={String(index + 1)}>
@@ -1848,9 +1580,9 @@ export default function AutoScheduleContent({
                     <Select
                       label="Năm"
                       value={String(year)}
-                      onChange={(value) => setYear(Number(value))}
+                      onChange={(value) => changePeriod(Number(value), month)}
                     >
-                      {[2025, 2026, 2027, 2028].map((item) => (
+                      {Array.from({ length: 101 }, (_, i) => 2000 + i).map((item) => (
                         <Option key={item} value={String(item)}>
                           {item}
                         </Option>
@@ -1887,7 +1619,7 @@ export default function AutoScheduleContent({
                       size="sm"
                       variant="outlined"
                       className="rounded-lg border-blue-200 px-2.5 py-1.5 text-xs normal-case text-blue-700"
-                      onClick={incrementAllRequirements}
+                      onClick={() => updateSetup({ staffing: incrementDemand(staffing, shifts) })}
                       disabled={loadingBaseData || shifts.length === 0}
                     >
                       +1 toàn bộ
@@ -1896,10 +1628,20 @@ export default function AutoScheduleContent({
                       size="sm"
                       variant="outlined"
                       className="rounded-lg border-slate-200 px-2.5 py-1.5 text-xs normal-case text-slate-700"
-                      onClick={() => setRoleDialogOpen(true)}
+                      onClick={() => setRoleDialog({})}
                       disabled={loadingBaseData || shifts.length === 0}
                     >
-                      Vai trò{roleConstraintCount > 0 ? ` (${roleConstraintCount})` : ""}
+                      Phân bổ vai trò{roleConstraintCount > 0 ? ` (${roleConstraintCount})` : ""}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outlined"
+                      aria-expanded={showTemplates}
+                      className="rounded-lg border-blue-200 px-2.5 py-1.5 text-xs normal-case text-blue-700"
+                      onClick={() => setShowTemplates((visible) => !visible)}
+                      disabled={loadingBaseData || !shifts.length}
+                    >
+                      Mẫu xếp lịch
                     </Button>
                     <Button
                       size="sm"
@@ -1911,6 +1653,14 @@ export default function AutoScheduleContent({
                       Đặt lại
                     </Button>
                   </div>
+                  {showTemplates && (
+                    <RoleTemplates key={period} draft={plan} staffing={staffing} demand={demand}
+                      roles={roles} shifts={shifts} invalid={Boolean(allocationProblem)}
+                      onLoad={(nextPlan, counts) => {
+                        updateSetup({ plan: nextPlan, staffing: counts });
+                        setNotice("");
+                      }} />
+                  )}
                 </div>
               </div>
 
@@ -1960,12 +1710,54 @@ export default function AutoScheduleContent({
                 </Typography>
                 <p className="mt-1 text-sm text-slate-500">
                   {configMode === "general"
-                    ? "Áp dụng cùng nhu cầu cho các ngày tương ứng trong tháng."
-                    : "Điều chỉnh riêng từng ngày; các ngày cuối tuần được đánh dấu nhẹ."}
+                    ? "Nhập mức chung cho từng ca, rồi chỉnh các thứ cần số người hoặc vai trò khác. Bấm mũi tên để dùng lại mức chung."
+                    : "Chỉnh riêng một ngày trong tháng. Các chỉnh sửa vẫn được áp dụng khi bạn quay lại bảng tuần."}
                 </p>
               </div>
 
               <div className="p-4 sm:p-5">
+                {allocationProblem && (
+                  <div role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+                    {allocationProblem.warning}{" "}
+                    <button type="button" className="font-semibold underline" onClick={() => setRoleDialog({
+                      shiftId: allocationProblem.shift.shift_id, date: allocationProblem.invalid[0].date,
+                    })}>
+                      Sửa phân bổ
+                    </button>
+                  </div>
+                )}
+                {configurationSummary.activeDays > 0 && (
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+                    <span role="status">
+                      {coverageStatus === "loading" ? "Đang kiểm tra đăng ký…"
+                        : coverageStatus === "error" ? "Không đủ dữ liệu đăng ký hoặc vai trò để kiểm tra."
+                        : warnings.length ? "Đã kiểm tra đăng ký theo từng ca."
+                        : "Đủ người đăng ký cho từng ca và vai trò theo nhu cầu."}
+                    </span>
+                    <button type="button" disabled={coverageStatus === "loading"}
+                      onClick={() => setRefreshCount((count) => count + 1)}
+                      className="font-semibold text-blue-700 hover:underline disabled:opacity-50">
+                      Cập nhật đăng ký
+                    </button>
+                  </div>
+                )}
+                {warnings.length > 0 && (
+                  <details className="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+                    <summary className="cursor-pointer font-semibold">
+                      {warnings.length} ca có thể thiếu người hoặc thiếu vai trò
+                    </summary>
+                    <p className="my-2 text-xs">Ước tính theo đăng ký từng ca, chưa xét trùng giờ hay giới hạn số ca. Bạn vẫn có thể tạo lịch.</p>
+                    <div className="max-h-40 overflow-y-auto">
+                      {warnings.map(({ shift, date, message }) => (
+                        <button type="button" key={`${date}_${shift.shift_id}`}
+                          onClick={() => setRoleDialog({ shiftId: shift.shift_id, date })}
+                          className="block w-full border-t border-amber-200 py-2 text-left hover:underline">
+                          <strong>{shortDate(date)} · {shift.shift_name}</strong> · {message}
+                        </button>
+                      ))}
+                    </div>
+                  </details>
+                )}
                 {notice && (
                   <div className="mb-4 rounded-md border border-orange-200 bg-orange-50 p-3 text-sm font-semibold text-orange-800">
                     {notice}
@@ -1993,121 +1785,10 @@ export default function AutoScheduleContent({
                       Hãy tạo ít nhất một ca làm việc trước khi nhập nhu cầu nhân sự.
                     </div>
                   </div>
-                ) : configMode === "general" ? (
-                  <div className="max-h-[42vh] overflow-auto rounded-xl border border-slate-200">
-                    <table className="min-w-[680px] w-full text-left text-sm">
-                      <thead className="sticky top-0 bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500">
-                        <tr>
-                          <th className="px-3 py-3">Ngày</th>
-                          {shifts.map((shift) => (
-                            <th
-                              key={shift.shift_id}
-                              className="px-3 py-3 text-center"
-                            >
-                              <div>{shift.shift_name}</div>
-                              <div className="mt-1 font-medium normal-case text-slate-400">
-                                {formatTime(shift.start_time)}
-                              </div>
-                            </th>
-                          ))}
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
-                        {DAYS_OF_WEEK.map((day, dayIndex) => (
-                          <tr key={day}>
-                            <td className="px-3 py-3 font-semibold text-slate-800">
-                              {day}
-                            </td>
-                            {shifts.map((shift) => (
-                              <td
-                                key={shift.shift_id}
-                                className="px-3 py-3 text-center"
-                              >
-                                <input
-                                  type="number"
-                                  min="0"
-                                  inputMode="numeric"
-                                  value={
-                                    generalConfig[dayIndex]?.[shift.shift_id] ||
-                                    0
-                                  }
-                                  onChange={(event) =>
-                                    setGeneralValue(
-                                      dayIndex,
-                                      shift.shift_id,
-                                      event.target.value,
-                                    )
-                                  }
-                                  className="h-10 w-16 rounded-lg border border-slate-300 text-center text-sm font-semibold outline-none transition focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
-                                />
-                              </td>
-                            ))}
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
                 ) : (
-                  <div className="max-h-[42vh] overflow-auto rounded-xl border border-slate-200">
-                    <table className="min-w-[680px] w-full text-left text-sm">
-                      <thead className="sticky top-0 bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500">
-                        <tr>
-                          <th className="px-3 py-3">Ngày</th>
-                          {shifts.map((shift) => (
-                            <th
-                              key={shift.shift_id}
-                              className="px-3 py-3 text-center"
-                            >
-                              {shift.shift_name}
-                            </th>
-                          ))}
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
-                        {detailedRows.map(({ dateStr, dayConfig }) => {
-                          const date = new Date(`${dateStr}T00:00:00`);
-                          const isWeekend =
-                            date.getDay() === 0 || date.getDay() === 6;
-                          return (
-                            <tr
-                              key={dateStr}
-                              className={isWeekend ? "bg-orange-50/40" : ""}
-                            >
-                              <td className="px-3 py-3">
-                                <div className="font-semibold text-slate-800">
-                                  {formatDate(dateStr)}
-                                </div>
-                                <div className="text-xs font-medium text-slate-500">
-                                  {DAYS_OF_WEEK[(date.getDay() + 6) % 7]}
-                                </div>
-                              </td>
-                              {shifts.map((shift) => (
-                                <td
-                                  key={shift.shift_id}
-                                  className="px-3 py-3 text-center"
-                                >
-                                  <input
-                                    type="number"
-                                    min="0"
-                                    inputMode="numeric"
-                                    value={dayConfig[shift.shift_id] || 0}
-                                    onChange={(event) =>
-                                      setDetailedValue(
-                                        dateStr,
-                                        shift.shift_id,
-                                        event.target.value,
-                                      )
-                                    }
-                                    className="h-10 w-16 rounded-lg border border-slate-300 text-center text-sm font-semibold outline-none transition focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
-                                  />
-                                </td>
-                              ))}
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
+                  <StaffingTable detailed={configMode === "detailed"} demand={demand}
+                    shifts={shifts} staffing={staffing} plan={plan}
+                    onCount={setCount} onRoles={setRoleDialog} />
                 )}
               </div>
             </section>
@@ -2142,8 +1823,11 @@ export default function AutoScheduleContent({
             </Button>
             <Button
               className="rounded-xl bg-blue-700 normal-case shadow-[0_8px_18px_rgba(29,78,216,0.24)]"
-              onClick={handleGenerate}
-              disabled={loading || loadingBaseData || shifts.length === 0}
+              onClick={async () => {
+                const error = await generatePreview(year, month, current);
+                if (error) setNotice(error);
+              }}
+              disabled={loading || loadingBaseData || shifts.length === 0 || Boolean(allocationProblem)}
             >
               {loading ? (
                 <span className="flex items-center justify-center gap-2">
@@ -2157,20 +1841,29 @@ export default function AutoScheduleContent({
         </div>
       </div>
 
-      <RoleRequirementsDialog
-        open={roleDialogOpen}
-        onClose={() => setRoleDialogOpen(false)}
-        roles={roles}
-        shifts={shifts}
-        roleRequirements={roleRequirements}
-        setRoleRequirement={setRoleRequirement}
-        clearRoleRequirements={clearRoleRequirements}
-      />
+      {roleDialog && shifts.length > 0 && (
+        <RoleAllocationDialog
+          onClose={() => setRoleDialog(null)}
+          roles={roles}
+          shifts={shifts}
+          demand={demand}
+          plan={plan}
+          initial={roleDialog}
+          dataStatus={coverageStatus}
+          availability={availability}
+          employeeRoles={employeeRoles}
+          onApply={(next) => {
+            updateSetup({ plan: next });
+            setRoleDialog(null);
+          }}
+        />
+      )}
 
       <PreviewDialog
         open={previewOpen}
         onClose={() => setPreviewOpen(false)}
         schedule={generatedSchedule}
+        setSchedule={setGeneratedSchedule}
         employees={employees}
         shifts={shifts}
         roles={roles}

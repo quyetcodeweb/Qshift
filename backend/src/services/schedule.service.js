@@ -1,4 +1,7 @@
 import database from "../config/db.js";
+import { isRoleMap, planRoles, RoleAllocationError } from "./roleAllocation.js";
+import { matchRoles } from "../../../shared/roleMatching.mjs";
+import { shiftOverride } from "../../../shared/shiftPlan.mjs";
 import {
   getShiftsByIds,
   getEmployeeAvailability,
@@ -45,6 +48,8 @@ export async function generateSchedule({
   detailed_requirements,
   availability: frontendAvailability,
   role_requirements: roleRequirementsOverride,
+  weekday_role_requirements: weekdayRoles = {},
+  daily_role_requirements: dailyRoles = {},
   scheduling_settings: schedulingSettingsOverride
 }) {
   console.log("[generateSchedule] 🚀 IMPROVED SCHEDULE GENERATION START");
@@ -146,9 +151,10 @@ export async function generateSchedule({
         })),
     ];
 
-    const employeeRoles = {};
+    const qualifications = new Map();
     for (const emp of employees) {
-      employeeRoles[emp.employee_id] = await getEmployeeRoles(emp.employee_id);
+      const roles = await getEmployeeRoles(emp.employee_id);
+      qualifications.set(emp.employee_id, new Set(roles.map((role) => Number(role.role_id))));
     }
 
     const hasRoleRequirementOverride =
@@ -156,17 +162,13 @@ export async function generateSchedule({
       typeof roleRequirementsOverride === "object";
     const shiftRoleRequirements = {};
     for (const shift of shiftDetails) {
-      const savedRequirements = await getShiftRoleRequirements(
-        shift.shift_id
-      );
-      const overrideRequirements = hasRoleRequirementOverride
-        ? roleRequirementsOverride?.[shift.shift_id] ||
-          roleRequirementsOverride?.[String(shift.shift_id)] ||
-          {}
+      const override = hasRoleRequirementOverride
+        ? roleRequirementsOverride[shift.shift_id] || {}
         : undefined;
       shiftRoleRequirements[shift.shift_id] = normalizeRoleRequirements(
-        overrideRequirements,
-        hasRoleRequirementOverride ? [] : savedRequirements
+        override,
+        hasRoleRequirementOverride ? [] : await getShiftRoleRequirements(shift.shift_id),
+        schedulingSettings.allow_role_fallback,
       );
     }
 
@@ -196,18 +198,8 @@ export async function generateSchedule({
         return;
       }
 
-      // ✅ FIX: Normalize date format to ensure consistency
-      // Expected format: YYYY-MM-DD, but be tolerant of other formats
-      const dateObj = new Date(dateStr);
-      let normalizedDate = dateStr;
-      
-      if (!Number.isNaN(dateObj.getTime())) {
-        // Valid date - re-format to YYYY-MM-DD
-        const year = dateObj.getFullYear();
-        const month = String(dateObj.getMonth() + 1).padStart(2, '0');
-        const day = String(dateObj.getDate()).padStart(2, '0');
-        normalizedDate = `${year}-${month}-${day}`;
-      }
+      // The validated key is a calendar date, independent of the server time zone.
+      const normalizedDate = dateStr;
 
       Object.entries(dayConfig).forEach(([shiftIdStr, count]) => {
         const shiftId = Number(shiftIdStr);
@@ -255,228 +247,85 @@ export async function generateSchedule({
       max_shifts_per_month
     } = constraints || {};
 
-    // Pass 1: Role-based assignments
-    console.log("[generateSchedule] 📍 Pass 1: Gán theo vai trò");
-    for (const [dateStr, shiftRequirements] of getSortedRequirementEntries(requirementsByDateShift)) {
-      for (const [shiftId, requiredCount] of getSortedShiftRequirementEntries(shiftRequirements, shiftDetails)) {
-        const shiftIdNum = Number(shiftId);
-        const shiftDetail = shiftDetails.find((s) => s.shift_id === shiftIdNum);
-
-        if (!shiftDetail) continue;
-
-        const requirements = prioritizeRoleRequirements(
-          getRoleRequirementsForDate(shiftRoleRequirements[shiftIdNum] || [], dateStr),
-          requiredCount
-        );
-        const roleAssignmentDetails = [];
-        let assigned = 0;
-
-        // If shift has role requirements, try to assign employees with those roles
-        if (requirements.length > 0) {
-          for (const req of requirements) {
-            const roleCandidates = employees.filter((emp) => {
-              const roles = employeeRoles[emp.employee_id] || [];
-              return roles.some((r) => r.role_id === req.role_id);
-            });
-
-            const sortedRoleCandidates = sortCandidatesForSettings({
-              candidates: roleCandidates,
-              dateStr,
-              shiftId: shiftIdNum,
-              generatedSchedule,
-              employeeAssignmentCount,
-              employeeGeneratedCount,
-              employeeGeneratedWorkdayCount,
-              shiftDetails,
-              settings: schedulingSettings
-            });
-
-            let roleAssigned = generatedSchedule.filter(
-              (s) =>
-                s.work_date === dateStr &&
-                s.shift_id === shiftIdNum &&
-                s.role_id === req.role_id
-            ).length;
-
-            for (const emp of sortedRoleCandidates) {
-              if (
-                assigned >= requiredCount ||
-                roleAssigned >= req.effective_required_count
-              ) break;
-
-              const canAssignRes = canAssign({
-                empId: emp.employee_id,
-                shift_id: shiftIdNum,
-                workDate: dateStr,
-                generatedSchedule,
-                publishedScheduleSet,
-                existingAssignments,
-                employeeAvailability,
-                employeesWithData,
-                employeeAssignmentCount,
-                shiftDetails: allShiftDetails,
-                max_shifts_per_week,
-                max_shifts_per_month
-              });
-
-              if (!canAssignRes.can) {
-                continue;
-              }
-
-              addAssignment(
-                generatedSchedule,
-                emp.employee_id,
-                shiftIdNum,
-                dateStr,
-                req.role_id || null,
-                employeeAssignmentCount,
-                employeeGeneratedCount,
-                employeeGeneratedWorkdays,
-                employeeGeneratedWorkdayCount
-              );
-              assigned++;
-              roleAssigned++;
-            }
-
-            roleAssignmentDetails.push({
-              role_id: req.role_id,
-              role_name: req.role_name,
-              required: req.effective_required_count,
-              requested: req.required_count,
-              priority: req.priority,
-              assigned: roleAssigned,
-              shortfall: Math.max(0, req.effective_required_count - roleAssigned)
-            });
-          }
+    const cells = [];
+    for (const [date, demands] of getSortedRequirementEntries(requirementsByDateShift)) {
+      for (const [id, required] of getSortedShiftRequirementEntries(demands, shiftDetails)) {
+        const shiftId = Number(id);
+        const shift = shiftDetails.find((s) => Number(s.shift_id) === shiftId);
+        const override = shiftOverride(weekdayRoles, dailyRoles, shiftId, date);
+        if (override !== undefined && !isRoleMap(override)) {
+          throw new RoleAllocationError("Phân bổ vai trò theo thứ hoặc ngày không hợp lệ.");
         }
-
-        assignmentDetails[`${dateStr}_${shiftIdNum}`] = {
-          required: requiredCount,
-          assigned: assigned,
-          role_requirements: roleAssignmentDetails,
-          role_shortfall: roleAssignmentDetails.reduce(
-            (sum, role) => sum + role.shortfall,
-            0
-          )
-        };
+        const roles = planRoles(
+          override !== undefined
+            ? normalizeRoleRequirements(override, [], false)
+            : getRoleRequirementsForDate(shiftRoleRequirements[shiftId] || [], date),
+          required, shift.shift_name, date,
+        );
+        cells.push({ date, shiftId, required, roles, matches: new Map() });
       }
     }
 
-    // Pass 2: Fill remaining slots with load balancing
-    console.log("[generateSchedule] 📊 Pass 2: Cân bằng tải");
-    
-    // ✅ NEW: Initialize assignment cache for O(1) duplicate detection
-    const assignmentCache = new Set(
-      generatedSchedule.map(s => `${s.employee_id}_${s.shift_id}_${s.work_date}`)
-    );
-    
-    for (const [dateStr, shiftRequirements] of getSortedRequirementEntries(requirementsByDateShift)) {
-      for (const [shiftId, requiredCount] of getSortedShiftRequirementEntries(shiftRequirements, shiftDetails)) {
-        const shiftIdNum = Number(shiftId);
-        const assigned = (
-          generatedSchedule.filter(
-            (s) => s.work_date === dateStr && s.shift_id === shiftIdNum
-          ) || []
-        ).length;
+    function availableEmployees({ date, shiftId }, candidates) {
+      const eligible = candidates.filter(({ employee_id }) => canAssign({
+        empId: employee_id, shift_id: shiftId, workDate: date,
+        generatedSchedule, publishedScheduleSet, existingAssignments,
+        employeeAvailability, employeesWithData, employeeAssignmentCount,
+        shiftDetails: allShiftDetails, max_shifts_per_week, max_shifts_per_month,
+      }).can);
+      return sortCandidatesForSettings({
+        candidates: eligible, dateStr: date, shiftId, generatedSchedule,
+        employeeAssignmentCount, employeeGeneratedCount,
+        employeeGeneratedWorkdayCount, shiftDetails, settings: schedulingSettings,
+      }).map((emp) => emp.employee_id);
+    }
 
-        if (assigned >= requiredCount) continue;
+    function assign(cell, employeeId, roleId) {
+      addAssignment(
+        generatedSchedule, employeeId, cell.shiftId, cell.date, roleId,
+        employeeAssignmentCount, employeeGeneratedCount, employeeGeneratedWorkdays,
+        employeeGeneratedWorkdayCount,
+      );
+    }
 
-        let toAssign = requiredCount - assigned;
-        const requirements = prioritizeRoleRequirements(
-          getRoleRequirementsForDate(shiftRoleRequirements[shiftIdNum] || [], dateStr),
-          requiredCount
+    // Reserve mandatory positions across all shifts before considering preferences.
+    for (const mode of ["required", "preferred"]) {
+      for (const cell of cells) {
+        const roles = cell.roles.filter((role) => mode === "preferred" || role.mode === mode);
+        if (!roles.some((role) => role.mode === mode)) continue;
+        const candidates = employees.filter(({ employee_id }) =>
+          roles.some((role) => qualifications.get(employee_id).has(role.role_id)),
         );
-        const roleTotal = requirements.reduce(
-          (sum, req) => sum + req.effective_required_count,
-          0
-        );
-        const generalSlots = Math.max(0, requiredCount - roleTotal);
-        const generalAssigned = generatedSchedule.filter(
-          (s) =>
-            s.work_date === dateStr &&
-            s.shift_id === shiftIdNum &&
-            !s.role_id
-        ).length;
-
-        if (requirements.length > 0 && !schedulingSettings.allow_role_fallback) {
-          toAssign = Math.max(0, generalSlots - generalAssigned);
-        }
-        
-        const sortedEmployees = sortCandidatesForSettings({
-          candidates: employees,
-          dateStr,
-          shiftId: shiftIdNum,
-          generatedSchedule,
-          employeeAssignmentCount,
-          employeeGeneratedCount,
-          employeeGeneratedWorkdayCount,
-          shiftDetails,
-          settings: schedulingSettings
-        });
-
-        for (const emp of sortedEmployees) {
-          if (toAssign <= 0) break;
-
-          const cacheKey = `${emp.employee_id}_${shiftIdNum}_${dateStr}`;
-          
-          // ✅ O(1) lookup instead of array search
-          if (assignmentCache.has(cacheKey)) {
-            continue;
+        const ids = availableEmployees(cell, candidates);
+        const previous = new Map(cell.matches);
+        matchRoles(roles, [...ids, ...previous.keys()], qualifications, cell.matches, mode);
+        for (const [employeeId, roleId] of cell.matches) {
+          if (!previous.has(employeeId)) {
+            assign(cell, employeeId, roleId);
+          } else if (previous.get(employeeId) !== roleId) {
+            const row = generatedSchedule.find((item) =>
+              item.employee_id === employeeId && item.work_date === cell.date &&
+              item.shift_id === cell.shiftId,
+            );
+            row.role_id = roleId;
           }
-
-          const canAssignRes = canAssign({
-            empId: emp.employee_id,
-            shift_id: shiftIdNum,
-            workDate: dateStr,
-            generatedSchedule,
-            publishedScheduleSet,
-            existingAssignments,
-            employeeAvailability,
-            employeesWithData,
-            employeeAssignmentCount,
-            shiftDetails: allShiftDetails,
-            max_shifts_per_week,
-            max_shifts_per_month
-          });
-
-          if (!canAssignRes.can) {
-            continue;
-          }
-
-          addAssignment(
-            generatedSchedule,
-            emp.employee_id,
-            shiftIdNum,
-            dateStr,
-            null,
-            employeeAssignmentCount,
-            employeeGeneratedCount,
-            employeeGeneratedWorkdays,
-            employeeGeneratedWorkdayCount
-          );
-          
-          assignmentCache.add(cacheKey);  // ✅ Update cache
-          toAssign--;
         }
-
-        // Update assignment details
-        const actualAssigned = (
-          generatedSchedule.filter(
-            (s) => s.work_date === dateStr && s.shift_id === shiftIdNum
-          ) || []
-        ).length;
-
-        const existingDetails = assignmentDetails[`${dateStr}_${shiftIdNum}`] || {};
-        const roleShortfall = existingDetails.role_shortfall || 0;
-
-        assignmentDetails[`${dateStr}_${shiftIdNum}`] = {
-          required: requiredCount,
-          assigned: actualAssigned,
-          shortfall: Math.max(0, requiredCount - actualAssigned),
-          role_requirements: existingDetails.role_requirements || [],
-          role_shortfall: roleShortfall
-        };
       }
+    }
+
+    for (const cell of cells) {
+      const { roles, required, matches } = cell;
+      const roleShortfall = roles.reduce((sum, role) =>
+        sum + (role.mode === "required" ? role.shortfall : 0), 0);
+      // Unmatched preferences may use general staff. Never fill a mandatory gap this way.
+      const open = required - matches.size - roleShortfall;
+      const general = open > 0 ? availableEmployees(cell, employees).slice(0, open) : [];
+      for (const id of general) assign(cell, id, null);
+      const assigned = matches.size + general.length;
+      assignmentDetails[`${cell.date}_${cell.shiftId}`] = {
+        required, assigned, shortfall: required - assigned,
+        role_requirements: roles, role_shortfall: roleShortfall,
+      };
     }
 
     console.log(
@@ -487,7 +336,8 @@ export async function generateSchedule({
     const enrichedShifts = generatedSchedule.map((shift) => {
       const employee = employees.find((e) => e.employee_id === shift.employee_id);
       const shiftDetail = shiftDetails.find((s) => s.shift_id === shift.shift_id);
-      const roleDetail = (shiftRoleRequirements[shift.shift_id] || []).find(
+      const detail = assignmentDetails[`${shift.work_date}_${shift.shift_id}`];
+      const roleDetail = detail.role_requirements.find(
         (role) => role.role_id === shift.role_id
       );
       return {
@@ -540,7 +390,7 @@ export async function generateSchedule({
       employee_generated_workday_counts: employeeGeneratedWorkdayCount
     };
   } catch (error) {
-    console.error("[generateSchedule] ❌ Lỗi:", error.message);
+    if (!(error instanceof RoleAllocationError)) console.error("[generateSchedule] ❌ Lỗi:", error.message);
     throw error;
   }
 }
@@ -848,76 +698,44 @@ function sortCandidatesForSettings({
   });
 }
 
-function normalizeRoleRequirements(override, savedRequirements) {
-  const source = override && typeof override === "object" ? override : null;
-  const rows = source
-    ? Object.entries(source).map(([roleId, requirement]) => ({
+function normalizeRoleRequirements(override, savedRequirements, legacyFallback) {
+  const rows = override
+    ? Object.entries(override).map(([roleId, value]) => ({
         role_id: Number(roleId),
-        role_name: requirement?.role_name,
-        color: requirement?.color,
-        priority: requirement?.priority,
-        day_of_week: requirement?.day_of_week,
-        required_count: Math.max(
-          0,
-          Number(requirement?.required_count ?? requirement) || 0
-        ),
+        role_name: value?.role_name,
+        mode: value?.mode,
+        priority: value?.priority,
+        day_of_week: value?.day_of_week,
+        required_count: Number(value?.required_count ?? value),
       }))
-    : savedRequirements || [];
+    : savedRequirements;
 
-  const byRole = new Map();
-  rows.forEach((row) => {
+  return rows.map((row) => {
+    const mode = row.mode ?? (legacyFallback ? "preferred" : "required");
     const roleId = Number(row.role_id);
-    const requiredCount = Math.max(0, Number(row.required_count) || 0);
-
-    if (roleId <= 0 || requiredCount <= 0) {
-      return;
+    const count = Number(row.required_count);
+    if (!["required", "preferred"].includes(mode) ||
+        !Number.isSafeInteger(roleId) || roleId <= 0 ||
+        !Number.isSafeInteger(count) || count < 0) {
+      throw new RoleAllocationError("Vai trò, số lượng hoặc loại yêu cầu không hợp lệ.");
     }
-
-    const existing = byRole.get(roleId);
-    byRole.set(roleId, {
-      role_id: roleId,
-      role_name: row.role_name || existing?.role_name,
-      color: row.color || existing?.color,
-      day_of_week: row.day_of_week ?? existing?.day_of_week ?? 0,
-      priority: Math.max(
-        1,
-        Number(row.priority ?? existing?.priority ?? byRole.size + 1) || 1
-      ),
-      required_count: Math.max(requiredCount, existing?.required_count || 0),
-    });
-  });
-
-  return Array.from(byRole.values());
+    return { ...row, role_id: roleId, required_count: count, mode };
+  }).filter((role) => role.required_count > 0)
+    .sort((a, b) => Number(a.priority || 1) - Number(b.priority || 1));
 }
 
 function getRoleRequirementsForDate(requirements, dateStr) {
   // 0/null means every day; 1..7 follows Sunday..Saturday.
   const weekday = new Date(`${dateStr}T00:00:00Z`).getUTCDay() + 1;
-  return requirements.filter((requirement) => {
+  // Saved settings can include a default and a weekday override for the same role.
+  const byRole = new Map();
+  for (const requirement of requirements) {
     const configuredDay = Number(requirement.day_of_week || 0);
-    return configuredDay === 0 || configuredDay === weekday;
-  });
-}
-
-function prioritizeRoleRequirements(requirements, totalRequired) {
-  let remaining = Math.max(0, Number(totalRequired) || 0);
-
-  return [...requirements]
-    .sort(
-      (a, b) =>
-        Number(a.priority || 1) - Number(b.priority || 1) ||
-        Number(a.role_id) - Number(b.role_id)
-    )
-    .map((requirement) => {
-      const requested = Math.max(0, Number(requirement.required_count) || 0);
-      const effective = Math.min(requested, remaining);
-      remaining -= effective;
-
-      return {
-        ...requirement,
-        effective_required_count: effective,
-      };
-    });
+    if (configuredDay === weekday || (!configuredDay && !byRole.has(requirement.role_id))) {
+      byRole.set(requirement.role_id, requirement);
+    }
+  }
+  return [...byRole.values()];
 }
 
 function normalizeDateKey(value) {

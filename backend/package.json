@@ -8,7 +8,7 @@
     "dev": "nodemon src/server.js",
     "db:init": "node init-postgres.js",
     "db:check": "node check-postgres.js",
-    "test": "node test/postgres.test.js"
+    "test": "node test/roleAllocation.test.js && node test/scheduleAssistant.test.js && node test/previewAssistant.test.js && node test/postgres.test.js"
   },
   "keywords": [],
   "author": "",

@@ -1,4 +1,7 @@
 import database from "../config/db.js";
+import { answerScheduleQuestion, calendarAnswer, fold, questionDate } from "./scheduleChat.service.js";
+import { assistPreview } from "./previewAssistant.service.js";
+import { inputSchema, localScheduleInput, validateScheduleInput } from "./scheduleInput.service.js";
 import https from "https";
 import { Resolver } from "dns/promises";
 
@@ -41,8 +44,8 @@ function vietnamDateTimeParts(date = new Date()) {
 }
 
 function addDays(dateValue, days) {
-  const date = new Date(`${dateValue}T00:00:00+07:00`);
-  date.setDate(date.getDate() + days);
+  const date = new Date(dateValue + "T00:00:00Z");
+  date.setUTCDate(date.getUTCDate() + days);
   return date.toISOString().slice(0, 10);
 }
 
@@ -301,15 +304,29 @@ async function callAI(options) {
   return callOpenAI(options);
 }
 
+export function answerPreviewRequest(input) {
+  return assistPreview(input, callAI);
+}
+
+export async function interpretScheduleInput(message) {
+  const [{ rows: shifts }, { rows: roles }] = await Promise.all([
+    database.query("SELECT shift_id, shift_name FROM shifts ORDER BY start_time, shift_id"),
+    database.query("SELECT role_id, role_name FROM roles"),
+  ]);
+  const fallback = localScheduleInput(message, shifts, roles);
+  const parsed = fallback.shifts.length ? fallback : await callAI({
+    schema: inputSchema,
+    fallback,
+    system: "Trích xuất nhu cầu nhân sự cho một phạm vi đã chọn trong Qshift. " +
+      "Chỉ dùng mã ca và vai trò trong danh mục. Không tự suy đoán số người hoặc thêm ca không được yêu cầu. " +
+      "Mỗi ca có tổng count riêng, roles nằm trong tổng đó. Vai trò mặc định required, ưu tiên là preferred. " +
+      "Nếu có ngày/thứ trong câu, yêu cầu chọn phạm vi trên giao diện. Nếu mơ hồ, sai tên hoặc thiếu tổng, trả shifts rỗng và hỏi lại bằng tiếng Việt trong clarification. Khi đủ dữ liệu, clarification rỗng.",
+    user: JSON.stringify({ shifts, roles, message }),
+  });
+  return validateScheduleInput(parsed, shifts, roles);
+}
+
 function buildChatFallback(message, context) {
-  const schedules = context.schedules || [];
-  const employees = new Set(schedules.map((item) => item.employee_id).filter(Boolean));
-  const provider = String(process.env.AI_PROVIDER || "openai").toLowerCase();
-  const providerLabel = provider === "gemini" ? "Gemini" : "OpenAI";
-  const providerConfigured =
-    provider === "gemini"
-      ? Boolean(process.env.GEMINI_API_KEY)
-      : Boolean(process.env.OPENAI_API_KEY);
   const question = normalizeVietnamese(message);
   const asksIdentity =
     question.includes("ban la ai") ||
@@ -522,11 +539,7 @@ function buildChatFallback(message, context) {
 
     return {
       answer,
-      highlights: [
-        providerConfigured
-          ? `${providerLabel} chưa phản hồi được nên câu trả lời đang dùng kiểm tra lịch nội bộ.`
-          : `Chưa cấu hình ${provider === "gemini" ? "GEMINI_API_KEY" : "OPENAI_API_KEY"} nên câu trả lời đang dùng kiểm tra lịch nội bộ.`,
-      ],
+      highlights: [],
       followups: activeSchedules.length
         ? ["Kiểm tra trang chấm công để xác nhận nhân viên đã check-in."]
         : ["Kiểm tra lịch hôm nay hoặc ca qua đêm nếu bạn kỳ vọng đang có người làm."],
@@ -538,20 +551,12 @@ function buildChatFallback(message, context) {
   }
 
   return {
-    answer: `Mình đã nhận câu hỏi: "${safeText(message)}". Hiện có ${schedules.length} ca và ${employees.size} nhân viên trong phạm vi dữ liệu gần nhất.`,
-    highlights: [
-      providerConfigured
-        ? `${providerLabel} chưa phản hồi được nên câu trả lời đang dùng phân tích nội bộ cơ bản.`
-        : `Chưa cấu hình ${provider === "gemini" ? "GEMINI_API_KEY" : "OPENAI_API_KEY"} nên câu trả lời đang dùng phân tích nội bộ cơ bản.`,
-    ],
-    followups: [
-      providerConfigured
-        ? `Kiểm tra kết nối mạng từ backend tới ${provider === "gemini" ? "generativelanguage.googleapis.com" : "api.openai.com"} hoặc quota/model của API key.`
-        : `Cấu hình ${provider === "gemini" ? "GEMINI_API_KEY" : "OPENAI_API_KEY"} để assistant trả lời linh hoạt hơn từ dữ liệu hệ thống.`,
-    ],
+    answer: "Mình chưa hiểu rõ câu này. Bạn muốn kiểm tra lịch làm, tìm người thay ca hay xem các yêu cầu đang chờ?",
+    highlights: [], followups: [], data_sources: [],
     actions: [
-      action("navigate", "Tạo lịch", "/createSchedule", "Mở trang tạo và sửa lịch"),
-      action("navigate", "Yêu cầu", "/shiftSwaps", "Mở trang xử lý yêu cầu"),
+      { type: "ask", label: "Lịch ngày mai", prompt: "Ai làm ngày mai?" },
+      { type: "ask", label: "Tìm người thay ca", prompt: "Ai có thể thay ca hôm nay?" },
+      { type: "ask", label: "Việc cần xử lý", prompt: "Hôm nay có gì cần xử lý?" },
     ],
   };
 }
@@ -824,10 +829,7 @@ function buildDataReasoningFallback(message, context = {}) {
 }
 
 function normalizeVietnamese(value) {
-  return String(value || "")
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase();
+  return fold(value);
 }
 
 function action(type, label, path = "", description = "", prompt = "") {
@@ -1399,7 +1401,7 @@ async function answerWithQQTools({
   return {
     ...answer,
     data_sources:
-      answer.data_sources?.length > 0
+      Array.isArray(answer.data_sources)
         ? answer.data_sources
         : buildChatDataSources(toolRun.selected_tools),
     qq_tools: toolRun.selected_tools,
@@ -1915,6 +1917,23 @@ function buildEmployeeChatAnswer(message, context) {
     };
   }
 
+  const date = questionDate(message, context.now.date);
+  if (date && date !== context.now.date && /\b(lich|ca|lam|truc)\b/.test(question)) {
+    if (date === "invalid") return { answer: "Bạn kiểm tra lại ngày, tháng và năm nhé." };
+    if (date < context.now.date || date > addDays(context.now.date, 7)) {
+      return { answer: "Ngày này nằm ngoài lịch 7 ngày tới. Bạn có thể xem lịch cá nhân theo tháng.",
+        actions: [employeeChatAction("Xem lịch của tôi", "/shifts", "Mở lịch làm việc cá nhân")] };
+    }
+    const rows = context.upcoming_schedules.filter(item => item.work_date === date);
+    const label = date.split("-").reverse().join("/");
+    return {
+      answer: rows.length ? "Ngày " + label + " bạn có " + rows.length + " ca đã công bố."
+        : "Bạn chưa có ca đã công bố ngày " + label + ".",
+      highlights: rows.map(describePersonalSchedule),
+      data_sources: buildChatDataSources(["upcoming_schedules"]),
+    };
+  }
+
   const asksToday =
     question.includes("hom nay") || question.includes("lich cua toi") || question.includes("ca cua toi");
   if (asksToday) {
@@ -1964,6 +1983,8 @@ export async function answerEmployeeChat({ message, user }) {
   if (user?.role !== "EMPLOYEE") {
     throw employeeChatError("Chỉ nhân viên mới có thể dùng trợ lý cá nhân.", 403);
   }
+  const calendar = calendarAnswer(message, vietnamDateTimeParts());
+  if (calendar) return calendar;
   const context = await getEmployeeChatContext(user);
   return buildEmployeeChatAnswer(message, context);
 }
@@ -2185,15 +2206,28 @@ export async function getScheduleContext({ month, year }) {
 
 export async function answerManagerChat({
   message,
+  scheduleContext,
   history = [],
   month,
   year,
   user,
 }) {
-  const now = new Date();
+  const now = vietnamDateTimeParts();
+  const casual = fold(message).replace(/[^a-z0-9]+/g, " ").trim();
+  if (/^(?:e |xin |qq )?(?:chao|hi|hello|alo|hey|qq oi|cam on|thanks)(?: qq| ban| nhe| nha| oi)*$/.test(casual)) {
+    return {
+      answer: /cam on|thanks/.test(casual) ? "Rất vui được giúp bạn!" : "Chào bạn! Mình là QQ. Bạn muốn xem lịch hay tìm người thay ca?",
+      actions: [{ type: "ask", label: "Ai làm hôm nay?", prompt: "Ai làm hôm nay?" },
+        { type: "schedule", label: "Xếp lịch cùng QQ" }],
+    };
+  }
+  const scheduleAnswer = await answerScheduleQuestion({
+    message, today: now.date, time: now.time, previous: scheduleContext,
+  });
+  if (scheduleAnswer) return scheduleAnswer;
   const context = await getScheduleContext({
-    month: month && month !== "all" ? month : now.getMonth() + 1,
-    year: year && year !== "all" ? year : now.getFullYear(),
+    month: month && month !== "all" ? month : Number(now.date.slice(5, 7)),
+    year: year && year !== "all" ? year : Number(now.date.slice(0, 4)),
   });
   const tasks = await getManagerTasks();
   const requester = await getRequesterContext(user);

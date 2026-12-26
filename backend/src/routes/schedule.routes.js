@@ -1,4 +1,7 @@
 import express from "express";
+import {
+  listRoleTemplates, createRoleTemplate, deleteRoleTemplate,
+} from "../controllers/roleTemplates.controller.js";
 import { verifyAdmin, verifyToken } from "../middlewares/auth.middleware.js";
 import {
   autoGenerate,
@@ -30,6 +33,10 @@ import {
 } from "../controllers/schedule.controller.js";
 
 const router = express.Router();
+
+router.get("/role-templates", verifyToken, verifyAdmin, listRoleTemplates);
+router.post("/role-templates", verifyToken, verifyAdmin, createRoleTemplate);
+router.delete("/role-templates/:id", verifyToken, verifyAdmin, deleteRoleTemplate);
 
 // Settings routes (specific routes first)
 router.get("/settings", verifyToken, getScheduleSettings);

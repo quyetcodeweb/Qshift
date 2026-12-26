@@ -1,0 +1,93 @@
+.qq-bird {
+  display: block;
+  flex-shrink: 0;
+  overflow: visible;
+  pointer-events: none;
+  user-select: none;
+}
+.qq-smile, .qq-glints { opacity: 0; }
+.qq-bird:is([data-mood="hello"], [data-mood="happy"]) .qq-glints { opacity: 1; }
+.qq-bird[data-mood="happy"] .qq-eyes { opacity: 0; }
+.qq-bird[data-mood="happy"] .qq-smile { opacity: 1; }
+.qq-body { transform-origin: 60px 107px; }
+.qq-head { transform-origin: 60px 76px; }
+.qq-wing { transform-origin: 91px 77px; }
+.qq-left { transform-origin: 29px 76px; }
+.qq-eyes { transform-origin: 60px 54px; }
+.qq-beak { transform-origin: 60px 60px; }
+.qq-shadow { transform-origin: 60px 110px; }
+.qq-glints path, .qq-glints circle { transform-box: fill-box; transform-origin: center; }
+.qq-bird[data-mood="thinking"] .qq-head { transform: rotate(-7deg); }
+.qq-bird[data-mood="listening"] .qq-head { transform: rotate(6deg); }
+.qq-bird[data-mood="listening"] .qq-face { transform: translate(2px, 3px); }
+.qq-bird[data-mood="quiet"] .qq-wing { transform: rotate(67deg); }
+.qq-plane { display: inline-grid; width: 20px; height: 20px; vertical-align: middle; }
+.qq-plane svg { width: 100%; height: 100%; transform: rotate(-24deg); }
+.qq-thinking, .qq-dots { display: inline-flex; align-items: center; gap: 8px; }
+.qq-dots { gap: 4px; color: #6455cd; }
+.qq-dots i { width: 5px; height: 5px; background: currentColor; border-radius: 50%; }
+.qq-answer { white-space: pre-wrap; overflow-wrap: anywhere; }
+.qq-assist-header { background: radial-gradient(ellipse at 0 0, #e6eaff, transparent 54%), #fcfbff; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .qq-head, .qq-face { transition: transform .32s cubic-bezier(.18,.9,.28,1.32); }
+  .qq-bird:not([data-mood="quiet"]) .qq-eyes { animation: qq-blink 4.8s ease-in-out 1; }
+  .qq-bird[data-mood="hello"] .qq-body { animation: qq-hop .64s .08s both; }
+  .qq-bird[data-mood="hello"] .qq-shadow { animation: qq-shadow .64s .08s; }
+  .qq-bird[data-mood="hello"] .qq-head { animation: qq-tilt 1.4s .2s; }
+  .qq-bird[data-mood="hello"] .qq-wing,
+  button:is(:hover,:focus-visible) .qq-bird[data-mood="idle"] .qq-wing { animation: qq-wave .54s .16s ease-in-out 3; }
+  .qq-bird[data-mood="thinking"] .qq-body { animation: qq-breathe 1.65s ease-in-out infinite; }
+  .qq-bird[data-mood="thinking"] .qq-eyes { animation: qq-look 2.2s ease-in-out infinite; }
+  .qq-bird[data-mood="thinking"] .qq-wing { animation: qq-tap .85s ease-in-out infinite; }
+  .qq-bird[data-mood="happy"] .qq-body { animation: qq-hop .55s; }
+  .qq-bird[data-mood="happy"] .qq-left { animation: qq-cheer .7s; }
+  .qq-bird[data-mood="happy"] .qq-beak { animation: qq-talk .28s ease 3; }
+  .qq-bird:is([data-mood="hello"],[data-mood="happy"]) .qq-glints > * { animation: qq-twinkle 1s ease both 2; }
+  .qq-glints > :nth-child(2) { animation-delay: .24s !important; }
+  .qq-glints > :last-child { animation-delay: .4s !important; }
+  .qq-dots i { animation: qq-dot 1.2s ease-in-out infinite; }
+  .qq-dots i:nth-child(2) { animation-delay: .14s; }
+  .qq-dots i:nth-child(3) { animation-delay: .28s; }
+  .qq-sent { transform-origin: right bottom; animation: qq-send .4s cubic-bezier(.2,.88,.29,1.2) both; }
+  .qq-received { transform-origin: left top; animation: qq-reply .4s cubic-bezier(.17,.88,.34,1.12) both; }
+  .qq-answer > span { animation: qq-phrase .29s ease-out var(--qq-delay) both; }
+  .qq-stagger { animation: qq-rise .34s ease-out var(--qq-delay, 0ms) both; }
+}
+
+@keyframes qq-blink {
+  0%, 28%, 32%, 84%, 88%, 100% { transform: scaleY(1); }
+  30%, 86% { transform: scaleY(.1); }
+}
+@keyframes qq-hop {
+  0%,100% { transform: none; }
+  16% { transform: scale(1.045,.93); }
+  48% { transform: translateY(-7px) scale(.98,1.03); }
+  76% { transform: scale(1.035,.955); }
+}
+@keyframes qq-shadow { 50% { transform: scaleX(.72); opacity: .08; } }
+@keyframes qq-tilt { 35%,60% { transform: rotate(-7deg); } }
+@keyframes qq-wave {
+  0%,100% { transform: rotate(0); }
+  44% { transform: rotate(-34deg); }
+  78% { transform: rotate(10deg); }
+}
+@keyframes qq-breathe { 50% { transform: translateY(-2px) scale(.99,1.02); } }
+@keyframes qq-look {
+  0%,100% { transform: translate(-3px,-2px); }
+  44%,72% { transform: translate(3px,-2px); }
+  82% { transform: scaleY(.1); }
+}
+@keyframes qq-tap { 50% { transform: rotate(26deg); } }
+@keyframes qq-cheer { 45% { transform: rotate(82deg); } }
+@keyframes qq-talk { 50% { transform: scaleY(1.55); } }
+@keyframes qq-twinkle {
+  0% { transform: scale(.1) rotate(-30deg); opacity: 0; }
+  55% { transform: scale(1.2) rotate(12deg); }
+  100% { transform: scale(1); opacity: 1; }
+}
+@keyframes qq-dot { 0%,58%,100% { transform: none; opacity: .45; } 28% { transform: translateY(-4px); opacity: 1; } }
+@keyframes qq-send { from { transform: translateY(22px) scale(.86); opacity: 0; } }
+@keyframes qq-reply { from { transform: translate(-4px,9px) scale(.95); opacity: 0; } }
+@keyframes qq-phrase { from { opacity: 0; } to { opacity: 1; } }
+@keyframes qq-rise { from { opacity: 0; transform: translateY(7px); } }

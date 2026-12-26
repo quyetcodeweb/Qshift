@@ -107,47 +107,6 @@ button:focus-visible, a:focus-visible { outline: 3px solid var(--qs-focus); outl
   input:is([type=text],[type=password],[type=email],[type=tel],:not([type])), select, textarea { font-size: 1rem; }
 }
 
-@keyframes aiMessageIn {
-  from {
-    opacity: 0;
-    transform: translateY(10px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-@keyframes aiTyping {
-  0%,
-  80%,
-  100% {
-    transform: translateY(0);
-    opacity: 0.35;
-  }
-  40% {
-    transform: translateY(-4px);
-    opacity: 1;
-  }
-}
-
-.ai-message-enter {
-  animation: aiMessageIn 220ms ease-out both;
-}
-
-.ai-typing-dot {
-  animation: aiTyping 1.15s ease-in-out infinite;
-}
-
-.ai-busy-bubble::after {
-  display: inline-flex;
-  width: 1.25rem;
-  margin-left: 0.25rem;
-  content: "...";
-  letter-spacing: 0.12rem;
-  animation: aiTyping 1.15s ease-in-out infinite;
-}
-
 @keyframes requestSelectionIn {
   from {
     transform: scale(0.992);
@@ -170,9 +129,6 @@ button:focus-visible, a:focus-visible { outline: 3px solid var(--qs-focus); outl
     scroll-behavior: auto !important;
     transition-duration: 0s !important;
   }
-  .ai-message-enter,
-  .ai-typing-dot,
-  .ai-busy-bubble::after,
   .request-selection-enter {
     animation: none !important;
   }

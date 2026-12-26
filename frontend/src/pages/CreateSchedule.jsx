@@ -46,7 +46,6 @@ const defaultSettings = {
   balance_scheduling: false,
   prefer_consecutive_shifts: false,
   balance_by_workday: false,
-  allow_role_fallback: false,
   productivity_attention: false,
 };
 const settingRows = [
@@ -64,11 +63,6 @@ const settingRows = [
     key: "balance_by_workday",
     title: "Cân bằng theo ngày làm",
     note: "Ưu tiên chia đều số ngày làm, hữu ích khi một ngày có nhiều ca.",
-  },
-  {
-    key: "allow_role_fallback",
-    title: "Bù vai trò thiếu",
-    note: "Khi thiếu đúng vai trò bắt buộc, hệ thống có thể dùng nhân viên rảnh khác để bù tạm.",
   },
   {
     key: "productivity_attention",
@@ -150,7 +144,9 @@ export default function CreateSchedule() {
   const [shifts, setShifts] = useState([]);
   const [employees, setEmployees] = useState([]);
   const [scheduleSettings, setScheduleSettings] = useState(defaultSettings);
-  const assignEmployee = useLocation().state?.assignEmployee;
+  const location = useLocation();
+  const assignEmployee = location.state?.assignEmployee;
+  const startAssistant = Boolean(location.state?.startAssistant);
   const navigate = useNavigate();
   useEffect(() => {
     if (assignEmployee) navigate(".", { replace: true, state: null });
@@ -164,6 +160,7 @@ export default function CreateSchedule() {
   const [shiftModalOpen, setShiftModalOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [openAutoScheduleModal, setOpenAutoScheduleModal] = useState(false);
+  const [autoSetup, setAutoSetup] = useState({ months: {} });
   const [expandedNote, setExpandedNote] = useState("");
   const [loading, setLoading] = useState(false);
   const [query, setQuery] = useState("");
@@ -1506,8 +1503,11 @@ export default function CreateSchedule() {
 
       <Dialog
         data-qs-dialog="panel"
-        open={openAutoScheduleModal}
-        handler={() => setOpenAutoScheduleModal(false)}
+        open={openAutoScheduleModal || startAssistant}
+        handler={() => {
+          setOpenAutoScheduleModal(false);
+          if (startAssistant) navigate(".", { replace: true, state: null });
+        }}
         size="lg"
         dismiss={{ outsidePress: false }}
         className="w-[min(96vw,1180px)] overflow-hidden rounded-2xl"
@@ -1518,7 +1518,17 @@ export default function CreateSchedule() {
           </p>
         }>
           <AutoScheduleContent
-            onClose={() => setOpenAutoScheduleModal(false)}
+            startAssistant={startAssistant}
+            onAssistantExit={() => {
+              setOpenAutoScheduleModal(true);
+              if (startAssistant) navigate(".", { replace: true, state: null });
+            }}
+            setup={autoSetup}
+            setSetup={setAutoSetup}
+            onClose={() => {
+              setOpenAutoScheduleModal(false);
+              if (startAssistant) navigate(".", { replace: true, state: null });
+            }}
             scheduleSettings={scheduleSettings}
             onGenerate={(result) => {
               if (result?.month && result?.year) {

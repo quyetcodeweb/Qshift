@@ -1,4 +1,5 @@
 import database from "../config/db.js";
+import { RoleAllocationError } from "../services/roleAllocation.js";
 import {
   generateSchedule,
   saveDraftSchedule,
@@ -218,6 +219,8 @@ export async function autoGenerate(req, res) {
       detailed_requirements,
       availability,
       role_requirements,
+      weekday_role_requirements,
+      daily_role_requirements,
       scheduling_settings,
     } = req.body;
     const userId = req.user?.user_id;
@@ -260,6 +263,8 @@ export async function autoGenerate(req, res) {
       detailed_requirements,
       availability,
       role_requirements,
+      weekday_role_requirements,
+      daily_role_requirements,
       scheduling_settings,
     });
 
@@ -274,6 +279,9 @@ export async function autoGenerate(req, res) {
 
     res.json(schedule);
   } catch (error) {
+    if (error instanceof RoleAllocationError) {
+      return res.status(400).json({ message: error.message });
+    }
     console.error("[autoGenerate] Error:", error);
     res.status(500).json({ message: error.message });
   }
