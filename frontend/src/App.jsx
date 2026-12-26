@@ -4,6 +4,8 @@ import Layout from "./components/Layout";
 import ProtectedRoute from "./components/ProtectedRoute";
 import { getRole, isLoggedIn } from "./utils/auth";
 
+const ShiftMarket = lazy(() => import("./pages/ShiftMarket"));
+const EmployeeHome = lazy(() => import("./pages/EmployeeHome"));
 const Dashboard = lazy(() => import("./pages/Dashboard"));
 const Login = lazy(() => import("./pages/Login"));
 const EmployeePage = lazy(() => import("./pages/EmployeePage"));
@@ -37,7 +39,7 @@ function App() {
         <Route
           index
           element={
-            getRole() === "ADMIN" ? <Dashboard /> : <Navigate to="/shifts" replace />
+            getRole() === "ADMIN" ? <Dashboard /> : <EmployeeHome />
           }
         />
 
@@ -88,6 +90,7 @@ function App() {
         />
 
         {/* BOTH */}
+        <Route path="market" element={<ShiftMarket />} />
         <Route path="shifts" element={<ShiftsCalendar />} />
         <Route
           path="createSchedule"

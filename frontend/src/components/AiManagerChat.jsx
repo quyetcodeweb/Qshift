@@ -32,6 +32,8 @@ const QUICK_PROMPTS = {
     [ChartBarIcon, "Tóm tắt bảng lương gần đây"],
   ],
   employee: [
+    [ClockIcon, "Mình xin trễ 15 phút"],
+    [CalendarDaysIcon, "Có ca nào mình nhận thêm được không?"],
     [CalendarDaysIcon, "Hôm nay tôi làm ca nào?"],
     [ClockIcon, "Hiện tại tôi có đang trong ca không?"],
     [ChartBarIcon, "Tình hình chấm công hôm nay của tôi thế nào?"],
@@ -248,7 +250,7 @@ export default function AiManagerChat() {
     }
 
     if (action.type === "navigate" && action.path) {
-      navigate(action.path);
+      navigate(action.path, { state: { availability: action.availability } });
       setOpen(false);
       return;
     }

@@ -4,6 +4,7 @@ import pool from "../config/db.js";
 const migrations = [
   new URL("../../Qshift.sql", import.meta.url),
   new URL("../../migrations/002_role_templates.sql", import.meta.url),
+  new URL("../../migrations/003_employee_tools.sql", import.meta.url),
 ];
 
 export async function applySchema(client) {

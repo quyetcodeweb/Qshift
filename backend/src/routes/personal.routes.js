@@ -1,0 +1,91 @@
+import { pushKey, runPush, sendPush, validateDevice } from "../services/push.service.js";
+import express from "express";
+import { createHash, randomBytes } from "node:crypto";
+import db from "../config/db.js";
+import { verifyToken, verifyEmployee } from "../middlewares/auth.middleware.js";
+import { calendarFile, personalShifts } from "../services/personalSchedule.service.js";
+import { getMyActiveFillRequest } from "../services/availability.service.js";
+
+const router = express.Router();
+const digest = value => createHash("sha256").update(value).digest("hex");
+router.use((_req, res, next) => {
+  res.set("Cache-Control", "private, no-store");
+  next();
+});
+
+async function sendCalendar(res, userId) {
+  const rows = await personalShifts(userId, 30, 365);
+  res.type("text/calendar").send(calendarFile(rows, userId));
+}
+
+router.get("/feed/:token", async (req, res) => {
+  const { rows } = await db.query(
+    "SELECT user_id FROM personal_calendars JOIN users USING(user_id) WHERE digest=$1 AND status AND role='EMPLOYEE'",
+    [digest(req.params.token)]);
+  if (!rows.length) return res.sendStatus(404);
+  return sendCalendar(res, rows[0].user_id);
+});
+
+router.get("/dispatch", async (req, res) => {
+  if (!process.env.CRON_SECRET || req.headers.authorization !== "Bearer " + process.env.CRON_SECRET) {
+    return res.sendStatus(403);
+  }
+  res.json(await runPush());
+});
+
+router.use(verifyToken, verifyEmployee);
+router.post("/push", async (req, res) => {
+  if (!pushKey()) return res.status(503).json({ message: "Máy chủ chưa bật Web Push." });
+  const { subscription, minutes } = req.body;
+  const device = validateDevice(subscription, minutes);
+  await db.query(`INSERT INTO push_devices(user_id,endpoint,keys,minutes) VALUES($1,$2,$3,$4)
+    ON CONFLICT(endpoint) DO UPDATE SET user_id=EXCLUDED.user_id,keys=EXCLUDED.keys,minutes=EXCLUDED.minutes,
+    subscribed_at=CASE WHEN push_devices.user_id=EXCLUDED.user_id THEN push_devices.subscribed_at ELSE now() END`,
+    [req.user.user_id,device.endpoint,device.keys,minutes]);
+  res.sendStatus(204);
+});
+router.post("/push/status", async (req, res) => {
+  const { rows } = await db.query("SELECT minutes FROM push_devices WHERE user_id=$1 AND endpoint=$2",
+    [req.user.user_id,req.body.endpoint]);
+  res.json({ key: pushKey(), minutes: rows[0]?.minutes });
+});
+router.post("/push/test", async (req, res) => {
+  const { rows } = await db.query("SELECT endpoint,keys FROM push_devices WHERE user_id=$1 AND endpoint=$2",
+    [req.user.user_id,req.body.endpoint]);
+  if (!rows.length || !pushKey()) return res.sendStatus(404);
+  try {
+    await sendPush(rows[0], "Đã bật nhắc ca trên thiết bị này.", "/", "test");
+    res.sendStatus(204);
+  } catch { res.status(502).json({ message: "Không gửi được thông báo thử. Hãy tắt và bật lại." }); }
+});
+router.delete("/push", async (req, res) => {
+  await db.query("DELETE FROM push_devices WHERE user_id=$1 AND endpoint=$2", [req.user.user_id,req.body.endpoint]);
+  res.sendStatus(204);
+});
+router.get("/calendar.ics", (req, res) => sendCalendar(res, req.user.user_id));
+router.post("/calendar", async (req, res) => {
+  const token = randomBytes(32).toString("base64url");
+  await db.query("INSERT INTO personal_calendars(user_id,digest) VALUES ($1,$2) " +
+    "ON CONFLICT(user_id) DO UPDATE SET digest=EXCLUDED.digest, created_at=now()", [req.user.user_id, digest(token)]);
+  res.json({ path: "/personal/feed/" + token });
+});
+router.delete("/calendar", async (req, res) => {
+  await db.query("DELETE FROM personal_calendars WHERE user_id=$1", [req.user.user_id]);
+  res.sendStatus(204);
+});
+router.get("/today", async (req, res) => {
+  const id = req.user.user_id;
+  const [shifts, request, { rows: [profile] }] = await Promise.all([
+    personalShifts(id), getMyActiveFillRequest(id),
+    db.query(`SELECT name, TO_CHAR(birth_date,'MM-DD')=TO_CHAR(now() AT TIME ZONE 'Asia/Ho_Chi_Minh','MM-DD') AS birthday, EXISTS(SELECT 1 FROM personal_calendars WHERE user_id=$1) AS linked,
+      (SELECT count(*) FROM shift_swap_requests sr WHERE sr.target_employee_id=e.employee_id
+      AND sr.status='PENDING_TARGET') AS swaps FROM employees e WHERE user_id=$1`, [id]),
+  ]);
+  res.json({ ...profile, shifts, request: request && { month: request.month, year: request.year } });
+});
+
+router.use((err, _req, res, _next) => {
+  if (!err.statusCode) console.error("[personal]", err.message);
+  res.status(err.statusCode || 500).json({ message: err.statusCode ? err.message : "Không thể cập nhật. Vui lòng thử lại." });
+});
+export default router;

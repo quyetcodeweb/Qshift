@@ -1,3 +1,6 @@
+import { loadStaff, activeEmployee } from "./assignment.service.js";
+import { overlaps } from "../../../shared/shiftTime.mjs";
+export { overlaps };
 import db from "../config/db.js";
 
 export const fold = (text) => String(text ?? "").toLowerCase().normalize("NFD")
@@ -86,20 +89,6 @@ function intentFor(message) {
   if (/\b(ai lam|ai truc|ai di lam|ai duoc xep|ai co lich|lam ca nao|lich lam cua|lich cua|danh sach nguoi lam|co nhung ai|phan cong ai|ai phu trach|ai da duoc xep|ai duoc phan cong|xem lich lam|lich ngay mai|lich hom nay|lich ngay \d+)\b/.test(text)) return "roster";
   if (/\b(xep lich|tao lich|lap lich|len lich)\b/.test(text) && !/\b(da|chua|duoc|ai lam)\b/.test(text)) return "wizard";
   return "";
-}
-
-function interval(shift, offset) {
-  const minutes = (value) => Number(value.slice(0, 2)) * 60 + Number(value.slice(3, 5));
-  const start = minutes(shift.start_time) + offset * 1440;
-  let end = minutes(shift.end_time) + offset * 1440;
-  if (end <= start) end += 1440;
-  return [start, end];
-}
-
-export function overlaps(first, second, offset = 0) {
-  const [start, end] = interval(first, 0);
-  const [otherStart, otherEnd] = interval(second, offset);
-  return start < otherEnd && otherStart < end;
 }
 
 function peopleNamed(text, employees, direct) {
@@ -192,9 +181,7 @@ export async function answerScheduleQuestion({ message, today, time, previous })
   }
 
   const [staff, shiftData, assigned, registered, roleData] = await Promise.all([
-    db.query("SELECT e.employee_id, e.name, e.status, u.status AS enabled, " +
-      "ARRAY(SELECT role_id FROM employee_role_assignments a WHERE a.employee_id=e.employee_id) AS roles " +
-      "FROM employees e LEFT JOIN users u ON u.user_id=e.user_id ORDER BY e.name"),
+    loadStaff(db),
     db.query("SELECT shift_id, shift_name, start_time, end_time FROM shifts ORDER BY start_time, shift_id"),
     db.query("SELECT s.employee_id, s.shift_id, s.status, s.work_date - $1::date AS day_offset, " +
       "s.role_id, r.role_name, sh.start_time, sh.end_time FROM schedules s JOIN shifts sh USING (shift_id) " +
@@ -259,8 +246,7 @@ export async function answerScheduleQuestion({ message, today, time, previous })
   }
   if (!selected.length) return { answer: "Chưa có ca để kiểm tra." };
   const filterRole = !person && roleData.rows.find((r) => contains(text, words(r.role_name)));
-  const active = employees.filter((p) => p.enabled !== false &&
-    ["active", "1", "dang lam viec", "probation", "thu viec"].includes(fold(p.status)) &&
+  const active = employees.filter((p) => activeEmployee(p) &&
     (!filterRole || p.roles.includes(filterRole.role_id)));
   const highlights = [];
   const actions = [];

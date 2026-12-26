@@ -36,10 +36,19 @@ frontend đang trỏ đến một máy chủ khác.
 
 ## Kiểm thử
 
-- Chạy `npm test` trong `backend`. Bộ kiểm thử cần quyền tạo schema trên PostgreSQL.
-  Nó chạy các API trong một giao dịch cô lập, hoàn tác dữ liệu thử, giả lập gửi
-  email và dùng phân tích AI nội bộ.
-- Chạy `npm run lint` và `npm run build` trong `frontend`.
+Sau khi cài các gói trong `backend` và `frontend`, chạy `npm run check` tại thư mục gốc
+để kiểm tra mã, chạy kiểm thử và build frontend. Cũng có thể chạy riêng
+`npm run lint` hoặc `npm test` tại thư mục gốc.
+
+Bộ kiểm thử API cần `DATABASE_URL` trỏ đến PostgreSQL có quyền tạo schema.
+Nên dùng cơ sở dữ liệu thử nghiệm. Mỗi lần chạy tạo một schema riêng trong giao dịch,
+hoàn tác dữ liệu sau khi kiểm tra, giả lập gửi email và dùng phân tích AI nội bộ.
+GitHub Actions chạy cùng lệnh kiểm tra với PostgreSQL 16 riêng cho mỗi lần đẩy mã
+hoặc mở yêu cầu hợp nhất.
+
+Khi tính lương theo chấm công, các ca đã chọn trả lương nhưng thiếu giờ hoặc có
+khoảng giờ không giao với ca sẽ xuất hiện lại trong danh sách cần xử lý.
+Quản trị viên cần kiểm tra và xác nhận lại giờ cho các ca này.
 
 ## Triển khai một project Vercel
 
@@ -71,3 +80,45 @@ mới, chạy `npm run db:init` một lần từ thư mục `backend` trên máy
 Trên Vercel, hệ thống kiểm tra ca thiếu chấm công khi có người xem chấm công hôm nay
 hoặc quản trị viên tải thông báo. Thông báo có thể đến muộn khi không ai mở ứng dụng.
 `ATTENDANCE_SCAN_MINUTES` chỉ áp dụng cho máy chủ chạy bằng `npm start`.
+
+## Tiện ích nhân viên và PWA
+
+**Cập nhật hệ thống.** Cài lại các gói ở cả hai thư mục bằng `npm --prefix backend ci` và
+`npm --prefix frontend ci`. Trước khi triển khai trên Vercel, chạy `npm --prefix backend run db:init`
+trên cơ sở dữ liệu đích để áp dụng migration 003. Máy chủ Node chạy thường trực tự áp dụng
+migration lúc khởi động. Triển khai frontend và backend cùng phiên bản.
+
+- **Hôm nay** hiển thị lịch theo giờ Việt Nam và dùng cùng kiểm tra chấm công, định vị của hệ thống.
+- **Lịch rảnh** áp dụng mẫu sau khi chọn ca hoặc đánh dấu Bận cả ngày cho bảy ngày liên tiếp.
+  Mẫu tuần và nháp lưu theo từng tài khoản trên thiết bị. Chỉ nút Lưu lịch rảnh gửi cho quản lý.
+- **Chợ ca** mặc định cần quản lý duyệt khi nhân viên nhường ca. Quản lý có thể đổi sang chế độ
+  tự động trong Chợ ca. Yêu cầu bổ sung do quản lý đăng vẫn được nhận trực tiếp.
+- **Cài app và xem ngoại tuyến** cần HTTPS hoặc localhost. Mở Hôm nay khi trực tuyến để lưu
+  lịch cá nhân trên thiết bị. Khi không vào mạng được, mở lại Qshift để xem bản chỉ đọc,
+  gồm ca qua đêm và tối đa 60 ngày tới. Bản này có thể cũ và không thay thế lịch đã cập nhật.
+  Đăng xuất xóa bản lịch. Không lưu toàn bộ phản hồi API vào bộ nhớ đệm của service worker.
+  Khi chạy dev có thể đặt `VITE_ENABLE_PWA=true` trong `frontend/.env.local` để thử service worker.
+- **Đồng bộ lịch** vào Hôm nay → Đồng bộ Google Calendar và Apple Calendar → Tạo liên kết riêng.
+  Dán URL vào tính năng đăng ký lịch bằng URL của ứng dụng lịch. Liên kết chỉ đọc được lịch đã
+  công bố của tài khoản, từ 30 ngày trước đến 365 ngày tới. Mỗi lần tạo lại sẽ thu hồi liên kết cũ.
+  Ai có URL đều có thể xem ca, nên tránh lưu URL vào log và thu hồi khi không dùng nữa.
+  Tệp .ics tải xuống chỉ là bản sao một lần. Việc làm mới liên kết do ứng dụng lịch quyết định.
+
+### Thông báo đẩy
+
+1. Chạy `npx web-push generate-vapid-keys` trong thư mục `backend` sau khi cài gói.
+   Cấu hình `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` và `VAPID_SUBJECT` (ví dụ `mailto:admin@example.org`)
+   trong môi trường backend. Giữ ổn định cặp khóa giữa các lần triển khai. Không commit khóa riêng.
+2. Với `npm start`, máy chủ kiểm tra mỗi phút nếu có đủ cấu hình. Với Vercel hoặc môi trường
+   serverless, đặt `CRON_SECRET` là giá trị ngẫu nhiên riêng và cấu hình tác vụ định kỳ mỗi phút
+   gọi `GET /api/personal/dispatch` với header `Authorization: Bearer <CRON_SECRET>`.
+   Có thể thêm thuộc tính `"crons": [{"path":"/api/personal/dispatch","schedule":"* * * * *"}]`
+   vào cấu hình Vercel đang dùng nếu gói triển khai hỗ trợ tần suất này. Chọn một bộ định giờ.
+3. Đăng nhập bằng tài khoản nhân viên trên HTTPS. Mở Hôm nay → Thông báo đẩy và nhắc ca,
+   chọn thời gian, nhấn Bật thông báo, cho phép trên thiết bị rồi nhấn Gửi thử.
+   Nếu ứng dụng chưa được cài trên iPhone, mở bằng Safari và thêm vào màn hình chính trước.
+   Nút Gửi thử chỉ kiểm tra gửi trực tiếp. Để kiểm tra tác vụ định kỳ, tạo một ca sắp đến
+   trong dữ liệu thử, đóng app và kiểm tra sau hai lượt chạy. Mỗi thiết bị chỉ nhận một lần
+   cho cùng mốc nhắc ca. Quyền thông báo, kết nối và chế độ tiết kiệm pin có thể ảnh hưởng thời gian nhận.
+4. Chọn Tắt trên thiết bị này để ngừng nhận. Hệ thống tự bỏ các đăng ký mà dịch vụ đẩy
+   báo đã hết hạn (404 hoặc 410). Tránh lưu thông tin đăng ký thiết bị, khóa hoặc URL riêng vào log.

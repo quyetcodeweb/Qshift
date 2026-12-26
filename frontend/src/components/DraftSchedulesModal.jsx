@@ -135,13 +135,11 @@ export default function DraftSchedulesModal({ open, onClose }) {
 
   const loadBaseData = useCallback(async () => {
     const headers = authHeaders();
-    const [shiftRes, employeeRes, roleRes] = await Promise.all([
+    const [shiftRes, roleRes] = await Promise.all([
       axios.get(`${API_URL}/shifts`, { headers }),
-      axios.get(`${API_URL}/employees`, { headers }),
       axios.get(`${API_URL}/roles`, { headers }),
     ]);
     setShifts(shiftRes.data || []);
-    setEmployees(employeeRes.data || []);
     setRoles(roleRes.data || []);
   }, []);
 
@@ -200,6 +198,7 @@ export default function DraftSchedulesModal({ open, onClose }) {
           .catch(() => null),
       ]);
       if (signal.aborted) return;
+      setEmployees(availabilityRes?.data?.employees || []);
       setAvailability(availabilityRes?.data?.availability || {});
       if (!availabilityRes) {
         setNotice("Không tải được thông tin đăng ký ca của nhân viên.");

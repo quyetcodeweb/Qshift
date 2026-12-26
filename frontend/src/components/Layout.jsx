@@ -1,3 +1,4 @@
+import "./employeeView.css";
 import { AnimatePresence } from "motion/react";
 import { PopupOverlay, PopupPanel } from "./Popup";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -177,6 +178,8 @@ export default function Layout() {
   const user = useMemo(() => getUser() || {}, []);
   const location = useLocation();
   const [profile, setProfile] = useState(null);
+  const [dim, setDim] = useState(() => localStorage.getItem("qshift.night") === "yes");
+  const employeeView = role === "EMPLOYEE" && ["/", "/market"].includes(location.pathname);
   const [notificationCount, setNotificationCount] = useState(0);
   const [hasAvailabilityAccess, setHasAvailabilityAccess] = useState(role === "ADMIN");
   const [moreOpen, setMoreOpen] = useState(false);
@@ -247,7 +250,7 @@ export default function Layout() {
   const moreItem = { to: "#more", label: "Thêm", icon: EllipsisHorizontalIcon };
 
   return (
-    <div className="min-h-dvh bg-[var(--qs-canvas)] lg:flex lg:h-dvh lg:overflow-hidden">
+    <div data-employee-view={employeeView ? (dim ? "night" : "day") : undefined} className="min-h-dvh bg-[var(--qs-canvas)] lg:flex lg:h-dvh lg:overflow-hidden">
       <a
         href="#main-content"
         className="sr-only z-[100] rounded-md bg-indigo-600 px-3 py-2 text-sm font-semibold text-white focus:not-sr-only focus:fixed focus:left-3 focus:top-3"
@@ -290,7 +293,10 @@ export default function Layout() {
           className="min-w-0 flex-1 overflow-x-hidden px-4 py-5 pb-28 outline-none sm:px-6 lg:pb-12 lg:overflow-y-auto lg:px-8 lg:py-8"
         >
           <Suspense fallback={<p role="status" className="p-4 text-sm text-slate-600">Đang tải…</p>}>
-            <Outlet />
+            <Outlet context={{ dim, toggleNight: () => {
+              setDim(!dim);
+              localStorage.setItem("qshift.night", dim ? "no" : "yes");
+            } }} />
           </Suspense>
         </main>
       </div>

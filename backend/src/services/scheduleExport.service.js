@@ -227,7 +227,7 @@ function createShiftGroups(shiftRows = [], scheduleRows = []) {
       const byTime = timeToMinutes(a.startTime) - timeToMinutes(b.startTime);
       return byTime || a.shiftId - b.shiftId;
     })
-    .map(({ startTime, ...group }) => group);
+    .map(({ startTime: _startTime, ...group }) => group);
 }
 
 export async function getPublishedSchedulesForExport(

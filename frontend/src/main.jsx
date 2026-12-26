@@ -5,6 +5,15 @@ import "./index.css";
 import App from "./App.jsx";
 import AppPopupProvider from "./components/AppPopupProvider.jsx";
 
+window.addEventListener("beforeinstallprompt", event => {
+  event.preventDefault();
+  window.qshiftInstall = event;
+  window.dispatchEvent(new Event("qshift-install-ready"));
+});
+if ("serviceWorker" in navigator && (import.meta.env.PROD || import.meta.env.VITE_ENABLE_PWA === "true")) {
+  navigator.serviceWorker.register("/sw.js").catch(() => console.warn("Không thể bật chế độ ngoại tuyến."));
+}
+
 createRoot(document.getElementById("root")).render(
   <StrictMode>
     <AppPopupProvider>

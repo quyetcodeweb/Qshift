@@ -36,16 +36,29 @@ export const isLoggedIn = () => {
   return true;
 };
 
-export const logout = () => {
-  localStorage.removeItem("token");
-  localStorage.removeItem("user");
-  window.location.href = "/login";
-};
-
-export const logoutExpiredSession = () => {
-  localStorage.removeItem("token");
-  localStorage.removeItem("user");
-  if (window.location.pathname !== "/login") {
-    window.location.href = "/login";
+async function clearDevice() {
+  localStorage.removeItem("availabilityFillRequest");
+  localStorage.removeItem("qshift.agenda");
+  if ("serviceWorker" in navigator) {
+    try {
+      const registration = await navigator.serviceWorker.getRegistration();
+      const subscription = await registration?.pushManager?.getSubscription();
+      if (subscription) await subscription.unsubscribe();
+      const messages = await registration?.getNotifications?.();
+      messages?.forEach(message => message.close());
+    } catch { /* Permission may already have been revoked on this device. */ }
   }
-};
+}
+
+function endSession() {
+  localStorage.removeItem("token");
+  localStorage.removeItem("user");
+  const cleared = clearDevice();
+  if (window.location.pathname !== "/login") {
+    Promise.race([cleared, new Promise(resolve => setTimeout(resolve, 1500))])
+      .then(() => window.location.replace("/login"));
+  }
+}
+
+export const logout = endSession;
+export const logoutExpiredSession = endSession;

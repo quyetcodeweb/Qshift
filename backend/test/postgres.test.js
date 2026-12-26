@@ -1,3 +1,4 @@
+import { runPush } from "../src/services/push.service.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import bcrypt from "bcrypt";
@@ -41,7 +42,7 @@ test("Qshift API with an isolated PostgreSQL schema", async t => {
   await applySchema(client);
   await applySchema(client);
   assert.deepEqual((await client.query("SELECT version FROM qshift_migrations ORDER BY version"))
-    .rows.map((row) => row.version), [1, 2]);
+    .rows.map((row) => row.version), [1, 2, 3]);
 
   // All requests use the outer transaction, including API transactions via savepoints.
   const commands = { BEGIN: "SAVEPOINT api", COMMIT: "RELEASE SAVEPOINT api", ROLLBACK: "ROLLBACK TO SAVEPOINT api" };
@@ -131,12 +132,19 @@ test("Qshift API with an isolated PostgreSQL schema", async t => {
   const period = {month,year};
   const shift = {employee_id:a.employee_id, shift_id, work_date, role_id};
   await api("/notifications/send","POST",{...period,employee_id:a.employee_id});
+  const qqWeek = await api("/ai/employee-chat","POST",{message:"Mình rảnh tất cả các buổi tối, riêng thứ 7 và chủ nhật rảnh cả ngày. Ngày 15 mình bận."},alice);
+  assert.equal(qqWeek.actions[0].availability.time,"toi");
+  assert.deepEqual(qqWeek.actions[0].availability.except,[15]);
+  assert.equal(qqWeek.actions[0].availability.weekend,true);
   await api("/availability/request","POST",{...period,data:[{date:work_date,shift_id}]},alice);
   const [request] = await api("/availability/requests/all");
   assert.equal(request.data[0].date,work_date);
   await assert.rejects(save({...period,employee_id:a.employee_id,availability:[{date:work_date,shift_id:-1}]}),{code:"23503"});
   assert.equal((await api(`/availability/${a.employee_id}?month=${month}&year=${year}`))[0].date,work_date);
-  await api(`/schedules/availability/${month}/${year}`);
+  const availabilityPath = `/schedules/availability/${month}/${year}`;
+  const eligible = await api(availabilityPath);
+  assert.ok(eligible.employees.some(person => person.employee_id === a.employee_id));
+  assert.ok(eligible.employee_roles[a.employee_id].some(role => role.role_id === role_id));
   await api("/schedules/settings","POST",{balance_scheduling:true,prefer_consecutive_shifts:false});
   assert.equal((await api("/schedules/settings")).balance_scheduling,true);
   const generated = await api("/schedules/auto-generate","POST",{
@@ -209,7 +217,92 @@ test("Qshift API with an isolated PostgreSQL schema", async t => {
   const draft = await api("/schedules/drafts","POST",{...period,name:"Test",shifts:[shift]});
   assert.equal((await api("/schedules/drafts/list"))[0].shift_count,1);
   await api("/schedules/drafts/"+draft.draft_id);
+  const publish = (shifts, extra = {}, status = 400) =>
+    api("/schedules/publish", "POST", { ...period, shifts, ...extra }, admin, status);
+  const early = (await query("INSERT INTO shifts(shift_name,start_time,end_time) VALUES ('Early','05:00','08:00') RETURNING shift_id")).rows[0];
+  await publish([shift, shift]);
+  await publish([{ ...shift, role_id: other.role_id }]);
+  await publish([shift], { supplemental_requests: [{ shift_id: 99999, work_date }] });
+  assert.equal((await query("SELECT * FROM schedules")).rowCount, 0);
+  assert.equal((await query("SELECT * FROM notifications WHERE type='SCHEDULE_PUBLISHED'")).rowCount, 0);
+  await query("SAVEPOINT combined_publication");
+  const combined = await publish([shift], {
+    supplemental_requests: [{ shift_id, work_date, role_id, count: 2 }],
+  }, 200);
+  assert.equal(combined.supplemental_requests_created, 2);
+  assert.equal((await query("SELECT * FROM schedules WHERE status='PUBLISHED'")).rowCount, 1);
+  assert.equal((await query("SELECT * FROM supplemental_shift_requests WHERE role_id=$1", [role_id])).rowCount, 2);
+  await query("ROLLBACK TO SAVEPOINT combined_publication");
+  await query("UPDATE employees SET status='Nghỉ phép' WHERE employee_id=$1", [a.employee_id]);
+  await publish([shift]);
+  const onLeave = await api(availabilityPath);
+  assert.ok(!onLeave.employees.some(person => person.employee_id === a.employee_id));
+  assert.equal(onLeave.availability[a.employee_id], undefined);
+  const leave = await api("/schedules/auto-generate","POST", {
+    ...period, shifts: [{shift_id}], detailed_requirements:{[work_date]:{[shift_id]:1}}, role_requirements:{},
+  });
+  assert.equal(leave.generated_shifts.length, 0);
+  await query("UPDATE employees SET status='ACTIVE' WHERE employee_id=$1", [a.employee_id]);
+  await query("INSERT INTO schedules(employee_id,shift_id,work_date,status) VALUES ($1,$2,'2030-12-31','PUBLISHED')", [a.employee_id,shift_id]);
+  await query("INSERT INTO employee_availability(employee_id,shift_id,work_date) VALUES ($1,$2,'2031-01-01')", [a.employee_id,early.shift_id]);
+  const january = {month:1,year:2031};
+  const boundary = await api("/schedules/auto-generate","POST",{
+    ...january, shifts:[early], detailed_requirements:{"2031-01-01":{[early.shift_id]:1}}, role_requirements:{},
+  });
+  assert.equal(boundary.generated_shifts.length, 0);
+  const clash = { ...early, work_date:"2031-01-01", employee_id:a.employee_id };
+  await publish([clash], january);
+  await api("/schedules","POST",clash,admin,400);
+  await query("DELETE FROM schedules WHERE work_date='2030-12-31'");
+  await query("DELETE FROM employee_availability WHERE work_date='2031-01-01'");
+  await query("DELETE FROM shifts WHERE shift_id=$1", [early.shift_id]);
   await api("/schedules/publish","POST",{...period, shifts:[shift]});
+  await api("/schedules", "POST", { ...shift, role_id: null }, admin, 400);
+  await query("SAVEPOINT reminders");
+  await query(`INSERT INTO push_devices(user_id,endpoint,keys,minutes) SELECT user_id,'mock-device','{}',30
+    FROM employees WHERE employee_id=$1`,[a.employee_id]);
+  const reminderId = (await query(`INSERT INTO shifts(shift_name,start_time,end_time)
+    SELECT 'Nhắc', (localtime_vn+interval '20 minutes')::time, (localtime_vn+interval '1 hour')::time
+    FROM (SELECT now() AT TIME ZONE 'Asia/Ho_Chi_Minh' AS localtime_vn) t RETURNING shift_id`)).rows[0].shift_id;
+  await query(`INSERT INTO schedules(employee_id,shift_id,work_date,status)
+    VALUES($1,$2,((now() AT TIME ZONE 'Asia/Ho_Chi_Minh')+interval '20 minutes')::date,'PUBLISHED')`,[a.employee_id,reminderId]);
+  const pushed = [];
+  const mockDelivery = (_,body) => pushed.push(body);
+  await runPush(mockDelivery);
+  await runPush(mockDelivery);
+  assert.equal(pushed.filter(msg => msg.includes("Ca sắp tới")).length,1);
+  await query("ROLLBACK TO SAVEPOINT reminders");
+  const home = await api("/personal/today","GET",undefined,alice);
+  assert.equal(home.shifts.length,1);
+  assert.equal(home.shifts[0].work_date,work_date);
+  const feed = await api("/personal/calendar","POST",{},alice);
+  const readFeed = () => fetch(base + feed.path);
+  const file = await (await readFeed()).text();
+  assert.match(file, /BEGIN:VEVENT/);
+  assert.ok(file.includes("DTSTART:" + work_date.replaceAll("-","") + "T150000Z"));
+  assert.ok(file.includes("DTEND:" + work_date.replaceAll("-","") + "T230000Z"));
+  assert.ok(!file.includes(a.name));
+  await fetch(base + "/personal/calendar", {method:"DELETE", headers:{ Authorization: "Bearer "+alice }});
+  assert.equal((await readFeed()).status,404);
+  await query("SAVEPOINT market");
+  await query("INSERT INTO employee_role_assignments(employee_id,role_id) VALUES ($1,$2) ON CONFLICT DO NOTHING",[b.employee_id,role_id]);
+  const market = (token, path="", method="GET", body) => fetch(base + "/market"+path,{
+    method, headers:{"Content-Type":"application/json",Authorization:"Bearer "+token}, body:JSON.stringify(body)
+  });
+  const myShift = (await (await market(alice)).json()).mine[0];
+  assert.equal((await market(alice,"/offer","POST",{schedule_id:myShift.schedule_id})).status,204);
+  const offer = (await (await market(bob)).json()).rows[0];
+  assert.equal((await market(bob,"/"+offer.id+"/claim","POST")).status,200);
+  assert.equal((await market(alice,"/"+offer.id+"/approve","POST")).status,403);
+  assert.equal((await market(admin,"/"+offer.id+"/approve","POST")).status,200);
+  assert.equal((await api("/personal/today","GET",undefined,bob)).shifts.length,1);
+  assert.equal((await market(bob,"/"+offer.id+"/claim","POST")).status,400);
+  assert.equal((await market(admin,"/policy","PUT",{require_review:false})).status,204);
+  assert.equal((await market(bob,"/offer","POST",{schedule_id:myShift.schedule_id})).status,204);
+  const direct = (await (await market(alice)).json()).rows[0];
+  assert.equal((await market(alice,"/"+direct.id+"/claim","POST")).status,200);
+  assert.equal((await api("/personal/today","GET",undefined,alice)).shifts.length,1);
+  await query("ROLLBACK TO SAVEPOINT market");
   const taken = await api(previewPath, "POST", preview);
   assert.equal(taken.additions.length, 0);
   assert.match(taken.report[0].detail, /Trùng giờ/);
@@ -227,6 +320,8 @@ test("Qshift API with an isolated PostgreSQL schema", async t => {
   const calendar = await chat("ê mai ngày mấy", retryName.schedule_context);
   assert.ok(calendar.answer.includes(tomorrowLabel));
   assert.equal(calendar.data_sources, undefined);
+  const lateGuide = await api("/ai/employee-chat","POST",{message:"Kẹt xe, mình xin trễ 20 phút"},alice);
+  assert.match(lateGuide.actions[0].path,/late=20/);
   const myDay = await api("/ai/employee-chat", "POST", { message: "Mai thứ mấy?" }, alice);
   assert.ok(myDay.answer.includes(tomorrowLabel));
   const personal = await api("/ai/employee-chat", "POST", { message: "Mai tôi làm ca nào?" }, alice);
@@ -265,9 +360,15 @@ test("Qshift API with an isolated PostgreSQL schema", async t => {
   await api("/schedules/supplemental-requests","POST",{shift_id,work_date:date(2)});
   const [extra] = await api("/schedules/supplemental-requests"+filter);
   const accepted = await api(`/schedules/supplemental-requests/${extra.request_id}/accept`,"POST",{},bob);
+  const swapBody = { requester_schedule_id:published.schedule_id, target_employee_id:b.employee_id, target_schedule_id:accepted.schedule_id };
+  await api("/shift-swaps","POST",swapBody,alice,400);
+  await query("INSERT INTO employee_role_assignments (employee_id, role_id) VALUES ($1,$2)", [b.employee_id, role_id]);
   const { request:swap } = await api("/shift-swaps","POST",{
     requester_schedule_id:published.schedule_id,target_employee_id:b.employee_id,target_schedule_id:accepted.schedule_id,
   },alice);
+  await query("DELETE FROM employee_role_assignments WHERE employee_id=$1", [b.employee_id]);
+  await api(`/shift-swaps/${swap.swap_request_id}/respond`,"POST",{action:"accept"},bob,400);
+  await query("INSERT INTO employee_role_assignments (employee_id, role_id) VALUES ($1,$2)", [b.employee_id, role_id]);
   await api(`/shift-swaps/${swap.swap_request_id}/respond`,"POST",{action:"accept"},bob);
   assert.equal((await api("/shift-swaps","GET",undefined,alice))[0].status,"APPROVED");
   await api(`/shift-swaps/${swap.swap_request_id}/revert`,"POST",{reason:"Test"});
@@ -277,6 +378,21 @@ test("Qshift API with an isolated PostgreSQL schema", async t => {
   const late = await api("/attendance/late-request","POST",{schedule_id:published.schedule_id,requested_minutes:15},alice);
   await api(`/attendance/late-request/${late.request_id}/respond`,"POST",{action:"approve"});
   assert.equal((await api("/attendance/history"+filter,"GET",undefined,alice)).records.length,1);
+  await api("/payroll/settings","PUT",{calculation_mode:"attendance"});
+  const resolutionPath = "/payroll/resolve/"+published.schedule_id;
+  const pay = {action:"PAY", override_check_in:work_date+"T22:00",override_check_out:work_date+"T06:00"};
+  await api(resolutionPath,"POST",pay,admin,400);
+  await api(resolutionPath,"POST",{...pay,override_check_out:date(2)+"T06:00"});
+  // Old versions allowed an overnight checkout on the starting day.
+  await query("UPDATE payroll_resolutions SET override_check_out=$1 WHERE schedule_id=$2",
+    [pay.override_check_out, published.schedule_id]);
+  const legacy = await api("/payroll/summary"+filter,"GET",undefined,alice);
+  assert.equal(legacy.details[0].needs_resolution,true);
+  assert.equal(legacy.details[0].is_resolved,false);
+  await api(resolutionPath,"POST",{...pay,override_check_out:date(2)+"T06:00"});
+  const paid = await api("/payroll/summary"+filter,"GET",undefined,alice);
+  assert.equal(paid.details[0].payable_hours,8);
+  assert.equal(paid.details[0].salary,200000);
   await api("/payroll/settings","PUT",{calculation_mode:"shift"});
   await api("/payroll/adjustments","POST",{...shift,type:"BONUS",amount:100});
   await api("/payroll/resolve/"+published.schedule_id,"POST",{action:"PAY"});

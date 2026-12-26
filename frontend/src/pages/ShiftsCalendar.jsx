@@ -1,3 +1,4 @@
+import { useLocation } from "react-router-dom";
 import { AnimatePresence } from "motion/react";
 import { PopupOverlay, PopupPanel } from "../components/Popup";
 import OperationalPageHeader from "../components/OperationalPageHeader";
@@ -754,7 +755,11 @@ export default function ShiftsCalendar() {
   const [supplementalRequests, setSupplementalRequests] = useState([]);
   const [availableShifts, setAvailableShifts] = useState([]);
   const [adjustments, setAdjustments] = useState([]);
+  const { search } = useLocation();
   const [activeTab, setActiveTab] = useState("calendar");
+  useEffect(() => {
+    setActiveTab(new URLSearchParams(search).has("swap") ? "swap" : "calendar");
+  }, [search]);
   const [viewMode, setViewMode] = useState("month");
   const [cursorDate, setCursorDate] = useState(new Date());
   const [currentEmployeeId, setCurrentEmployeeId] = useState(null);

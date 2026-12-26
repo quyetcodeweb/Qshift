@@ -1,3 +1,4 @@
+import { scheduledTimes } from "../../../shared/shiftTime.mjs";
 import { AnimatePresence } from "motion/react";
 import { PopupOverlay, PopupPanel } from "../components/Popup";
 import Button from "../components/Button";
@@ -669,8 +670,7 @@ export default function PayrollPage() {
     setSelectedDetail(detail);
     setResolveForm({
       action: "PAY",
-      override_check_in: `${detail.work_date}T${String(detail.start_time || "00:00").slice(0, 5)}`,
-      override_check_out: `${detail.work_date}T${String(detail.end_time || "00:00").slice(0, 5)}`,
+      ...scheduledTimes(detail),
       note: "",
     });
     setResolveOpen(true);
@@ -853,8 +853,7 @@ export default function PayrollPage() {
         selected.map((detail) => {
           const payload = { action, note: "" };
           if (action === "PAY" && settings.calculation_mode === "attendance") {
-            payload.override_check_in = `${detail.work_date}T${String(detail.start_time || "00:00").slice(0, 5)}`;
-            payload.override_check_out = `${detail.work_date}T${String(detail.end_time || "00:00").slice(0, 5)}`;
+            Object.assign(payload, scheduledTimes(detail));
           }
           return axios.post(`${API_URL}/payroll/resolve/${detail.schedule_id}`, payload, { headers: authHeaders() });
         }),

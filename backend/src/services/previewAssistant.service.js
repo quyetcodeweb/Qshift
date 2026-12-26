@@ -1,6 +1,7 @@
 import db from "../config/db.js";
 import { matchRoles } from "../../../shared/roleMatching.mjs";
-import { fold, overlaps } from "./scheduleChat.service.js";
+import { overlaps } from "../../../shared/shiftTime.mjs";
+import { loadStaff, activeEmployee as active } from "./assignment.service.js";
 import { previewCommand } from "./previewCommand.service.js";
 
 const key = item => item.work_date + "_" + item.shift_id;
@@ -8,7 +9,6 @@ const id = n => Number.isSafeInteger(n) && n > 0;
 const byTime = (a, b) => a.work_date.localeCompare(b.work_date) || a.start_time.localeCompare(b.start_time);
 const dateLabel = date => date.slice(8) + "/" + date.slice(5, 7);
 const label = row => dateLabel(row.work_date) + " · " + row.shift_name;
-const active = p => p.enabled !== false && ["active", "1", "dang lam viec", "probation", "thu viec"].includes(fold(p.status));
 const requiredGaps = cell => cell.roles.filter(r => r.mode === "required" && r.shortfall);
 const reserved = cell => requiredGaps(cell).reduce((n, r) => n + r.shortfall, 0);
 const rolesLabel = cell => requiredGaps(cell).map(r => r.shortfall + " " + r.role_name).join(", ");
@@ -194,9 +194,7 @@ export async function assistPreview(input, callAI) {
     id(month) && month <= 12 && id(year) && year >= 2000 && year <= 2100);
   const first = year + "-" + String(month).padStart(2, "0") + "-01";
   const [staff, shifts] = await Promise.all([
-    db.query("SELECT e.employee_id, e.name, e.status, u.status AS enabled, " +
-      "ARRAY(SELECT role_id FROM employee_role_assignments a WHERE a.employee_id=e.employee_id) AS roles " +
-      "FROM employees e LEFT JOIN users u ON u.user_id=e.user_id ORDER BY e.name"),
+    loadStaff(db),
     db.query("SELECT shift_id, shift_name, start_time, end_time FROM shifts ORDER BY start_time, shift_id"),
   ]);
   const command = await previewCommand(input, first, shifts.rows, staff.rows, callAI);

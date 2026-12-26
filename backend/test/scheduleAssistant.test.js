@@ -133,7 +133,7 @@ test("manager can query registration, roster, role and availability separately",
   assert.match(followup.answer, /01\/01\/2027/);
   assert.match(followup.highlights[0], /Bình, Linh/);
   assert.match((await chat("Hôm nay ai chưa đăng ký ca đêm?")).highlights[0], /Khoa/);
-  assert.match((await chat("Ai làm ca đêm 31\/12?")).highlights[0], /Nguyễn An/);
+  assert.match((await chat("Ai làm ca đêm 31/12?")).highlights[0], /Nguyễn An/);
   assert.match((await chat("Ai đã đăng ký ca đêm hôm nay?")).highlights[0], /Dũng/);
   assert.equal((await chat("Giúp tôi xếp lịch tự động")).actions[0].type, "schedule");
   assert.equal(await chat("Tóm tắt lương tháng này"), null);

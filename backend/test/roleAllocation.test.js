@@ -39,19 +39,16 @@ test("schedule templates accept counts alone and enforce ISO weekdays and intege
   assert.equal(isTemplatePlan({ ...template, staffing: { ...staffing, days: { "01": { 1: -1 } } } }), false);
 });
 
-function setup(t, staff, registered = Object.keys(staff)) {
-  t.mock.method(console, "log", () => {});
-  t.mock.method(pool, "query", async (sql, args) => {
+function setup(t, staff, registered = Object.keys(staff), existing = [], day = date) {
+  t.mock.method(pool, "query", async (sql) => {
+    if (sql.includes("FROM schedules")) return { rows: existing };
     if (sql.includes("FROM shifts")) return { rows: shifts };
-    if (sql.includes("FROM employee_role_assignments")) {
-      return { rows: staff[args[0]].map((role_id) => ({ role_id })) };
-    }
     if (sql.includes("FROM employee_availability")) {
       return { rows: registered.flatMap((employee_id) =>
-        shifts.map(({ shift_id }) => ({ employee_id, shift_id, work_date: date }))) };
+        shifts.map(({ shift_id }) => ({ employee_id, shift_id, work_date: day }))) };
     }
     if (sql.includes("FROM employees e") && !sql.includes("COUNT(")) {
-      return { rows: Object.keys(staff).map((employee_id) => ({ employee_id })) };
+      return { rows: Object.entries(staff).map(([employee_id, roles]) => ({ employee_id, status: "ACTIVE", roles })) };
     }
     return { rows: [] };
   });
@@ -126,4 +123,31 @@ test("daily roles replace defaults, including an explicit unrestricted day", asy
   await assert.rejects(run({ 1: 1 }, base, {
     daily_role_requirements: { [date]: { 1: { 20: { ...preferred, required_count: 2 } } } },
   }), RoleAllocationError);
+});
+
+test("loading staff roles takes one query even with 100 employees", async (t) => {
+  const staff = Object.fromEntries(Array.from({ length: 100 }, (_, i) => [i + 1, [1]]));
+  const run = setup(t, staff);
+  await run({ 1: 3 }, {});
+  const queries = pool.query.mock.calls.map(call => call.arguments[0]);
+  assert.equal(queries.filter(sql => sql.includes("employee_role_assignments")).length, 1);
+  assert.equal(queries.filter(sql => sql.includes("FROM schedules")).length, 1);
+});
+
+test("weekly limits cross New Year while the monthly load resets", async (t) => {
+  const day = "2031-01-01";
+  const run = setup(t, { 1: [] }, [1], [
+    { employee_id: 1, ...shifts[0], work_date: "2030-12-31" },
+  ], day);
+  const period = { month: 1, year: 2031, detailed_requirements: { [day]: { 1: 1 } } };
+  const weekly = await run({}, {}, { ...period, constraints: { max_shifts_per_week: 1 } });
+  const monthly = await run({}, {}, { ...period, constraints: { max_shifts_per_month: 1 } });
+  assert.equal(weekly.stats.unfulfilled, 1);
+  assert.equal(monthly.stats.unfulfilled, 0);
+});
+
+test("an empty roster reports unfilled positions", async (t) => {
+  const run = setup(t, {});
+  const result = await run({ 1: 2 }, {});
+  assert.equal(result.stats.unfulfilled, 2);
 });

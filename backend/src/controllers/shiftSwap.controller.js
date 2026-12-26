@@ -1,3 +1,4 @@
+import { checkAssignments, invalidAssignment } from "../services/assignment.service.js";
 import database from "../config/db.js";
 import { sendUserEmail } from "../services/emailNotification.service.js";
 
@@ -142,32 +143,21 @@ async function listSwapRequests({ userId, role }) {
   return rows;
 }
 
-async function findSwapConflicts(request, connection = database) {
-  const { rows: conflicts } = await connection.query(
-    `
-      SELECT schedule_id
-      FROM schedules
-      WHERE schedule_id NOT IN ($1, $2)
-        AND (
-          (employee_id = $3 AND shift_id = $4 AND work_date = $5)
-          OR
-          (employee_id = $6 AND shift_id = $7 AND work_date = $8)
-        )
-      LIMIT 1
-    `,
-    [
-      request.requester_schedule_id,
-      request.target_schedule_id,
-      request.target_employee_id,
-      request.requester_shift_id,
-      request.requester_work_date,
-      request.requester_employee_id,
-      request.target_shift_id,
-      request.target_work_date,
-    ],
-  );
-
-  return conflicts;
+async function checkSwap(request, connection, revert = false) {
+  const ids = [request.requester_schedule_id, request.target_schedule_id];
+  const { rows } = await connection.query(
+    "SELECT schedule_id, employee_id, work_date, shift_id, role_id, status FROM schedules " +
+    "WHERE schedule_id = ANY($1::int[]) ORDER BY schedule_id FOR UPDATE", [ids]);
+  const owners = [request.requester_employee_id, request.target_employee_id];
+  if (revert) owners.reverse();
+  const next = ids.map((id, i) => {
+    const row = rows.find(r => r.schedule_id === id);
+    if (!row || row.employee_id !== owners[i] || row.status !== "PUBLISHED") {
+      throw invalidAssignment("Lịch đã thay đổi. Vui lòng kiểm tra lại hai ca.");
+    }
+    return { ...row, employee_id: owners[1 - i] };
+  });
+  await checkAssignments(connection, next, { exclude: ids });
 }
 
 export async function getShiftSwapOptions(req, res) {
@@ -206,7 +196,7 @@ export async function getShiftSwapOptions(req, res) {
     res.json({ current_employee_id: employee.employee_id, employees, schedules });
   } catch (error) {
     console.error("[getShiftSwapOptions] Error:", error);
-    res.status(500).json({ message: error.message });
+    res.status(error.statusCode || 500).json({ message: error.message });
   }
 }
 
@@ -231,7 +221,7 @@ export async function deleteShiftSwapRequest(req, res) {
     res.json({ message: "Đã xóa yêu cầu đổi ca" });
   } catch (error) {
     console.error("[deleteShiftSwapRequest] Error:", error);
-    res.status(500).json({ message: error.message });
+    res.status(error.statusCode || 500).json({ message: error.message });
   }
 }
 
@@ -260,7 +250,7 @@ export async function createShiftSwapRequest(req, res) {
 
     const { rows: schedules } = await database.query(
       `
-        SELECT schedule_id, employee_id, shift_id, TO_CHAR(work_date, 'YYYY-MM-DD') AS work_date, status
+        SELECT schedule_id, employee_id, shift_id, role_id, TO_CHAR(work_date, 'YYYY-MM-DD') AS work_date, status
         FROM schedules
         WHERE schedule_id IN ($1, $2)
       `,
@@ -330,6 +320,11 @@ export async function createShiftSwapRequest(req, res) {
       return res.status(404).json({ message: "Không tìm thấy nhân viên cần đổi" });
     }
 
+    await checkAssignments(database, [
+      { ...requesterSchedule, employee_id: targetSchedule.employee_id },
+      { ...targetSchedule, employee_id: requesterSchedule.employee_id },
+    ], { exclude: [requester_schedule_id, target_schedule_id], lock: false });
+
     const result = await database.query(
       `
         INSERT INTO shift_swap_requests
@@ -345,16 +340,6 @@ export async function createShiftSwapRequest(req, res) {
     );
 
     const request = await getSwapRequestById(result.rows[0].swap_request_id);
-    const conflicts = await findSwapConflicts(request);
-
-    if (conflicts.length) {
-      await database.query(
-        "DELETE FROM shift_swap_requests WHERE swap_request_id = $1",
-        [request.swap_request_id],
-      );
-      return res.status(400).json({ message: "Không thể đổi vì một trong hai nhân viên sẽ bị trùng ca" });
-    }
-
     const requestSummary = `${request.requester_employee_name} muốn đổi ${formatShift(request, "requester")} với ${formatShift(request, "target")}`;
 
     await notifyUser(
@@ -371,8 +356,8 @@ export async function createShiftSwapRequest(req, res) {
 
     res.json({ message: "Đã gửi yêu cầu đổi ca", request });
   } catch (error) {
-    console.error("[createShiftSwapRequest] Error:", error);
-    res.status(500).json({ message: error.message });
+    if (!error.statusCode) console.error("[createShiftSwapRequest] Error:", error);
+    res.status(error.statusCode || 500).json({ message: error.message });
   }
 }
 
@@ -383,7 +368,7 @@ export async function getShiftSwapRequests(req, res) {
     res.json(requests);
   } catch (error) {
     console.error("[getShiftSwapRequests] Error:", error);
-    res.status(500).json({ message: error.message });
+    res.status(error.statusCode || 500).json({ message: error.message });
   }
 }
 
@@ -437,11 +422,7 @@ export async function respondToShiftSwapRequest(req, res) {
       return res.json({ message: "Đã từ chối yêu cầu đổi ca" });
     }
 
-    const conflicts = await findSwapConflicts(request, connection);
-    if (conflicts.length) {
-      await connection.query("ROLLBACK");
-      return res.status(400).json({ message: "Không thể đổi vì một trong hai nhân viên sẽ bị trùng ca" });
-    }
+    await checkSwap(request, connection);
 
     await connection.query(
       `
@@ -476,8 +457,8 @@ export async function respondToShiftSwapRequest(req, res) {
     res.json({ message: "Đã chấp nhận và cập nhật ca làm" });
   } catch (error) {
     await connection.query("ROLLBACK");
-    console.error("[respondToShiftSwapRequest] Error:", error);
-    res.status(500).json({ message: error.message });
+    if (!error.statusCode) console.error("[respondToShiftSwapRequest] Error:", error);
+    res.status(error.statusCode || 500).json({ message: error.message });
   } finally {
     connection.release();
   }
@@ -519,7 +500,7 @@ export async function cancelShiftSwapByAdmin(req, res) {
     res.json({ message: "Đã hủy yêu cầu đổi ca" });
   } catch (error) {
     console.error("[cancelShiftSwapByAdmin] Error:", error);
-    res.status(500).json({ message: error.message });
+    res.status(error.statusCode || 500).json({ message: error.message });
   }
 }
 
@@ -553,6 +534,8 @@ export async function revertShiftSwapByAdmin(req, res) {
       await connection.query("ROLLBACK");
       return res.status(400).json({ message: "Vui lòng nhập lý do hoàn tác" });
     }
+
+    await checkSwap(request, connection, true);
 
     await connection.query(
       `
@@ -591,8 +574,8 @@ export async function revertShiftSwapByAdmin(req, res) {
     res.json({ message: "Đã hoàn tác đổi ca" });
   } catch (error) {
     await connection.query("ROLLBACK");
-    console.error("[revertShiftSwapByAdmin] Error:", error);
-    res.status(500).json({ message: error.message });
+    if (!error.statusCode) console.error("[revertShiftSwapByAdmin] Error:", error);
+    res.status(error.statusCode || 500).json({ message: error.message });
   } finally {
     connection.release();
   }

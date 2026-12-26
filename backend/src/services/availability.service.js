@@ -31,9 +31,6 @@ export const assertEmployeeAvailabilityAccess = async (userId, employeeId, month
 };
 
 export const requestAvailability = async (user_id, month, year, data) => {
-  console.log(
-    `Creating availability submission for user ${user_id}, ${month}/${year}, ${data.length} items`
-  );
 
   const employee = await model.getEmployeeByUserId(user_id);
   if (!employee?.employee_id) {
@@ -253,7 +250,6 @@ export const deleteAvailabilityRequest = async (id) => {
 };
 
 export const approveRequest = async (id) => {
-  console.log(`Approving request ID: ${id}`);
 
   const r = await model.getRequestById(id);
   if (!r) throw new Error("Request not found");
@@ -298,7 +294,6 @@ export const approveRequest = async (id) => {
 };
 
 export const rejectRequest = async (id) => {
-  console.log(`Rejecting request ID: ${id}`);
 
   const r = await model.getRequestById(id);
   if (!r) throw new Error("Request not found");

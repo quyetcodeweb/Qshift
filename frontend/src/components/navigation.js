@@ -22,6 +22,7 @@ export const ADMIN_NAVIGATION = [
     items: [
       { to: "/employeePage", label: "Nhân sự", icon: UsersIcon },
       { to: "/createSchedule", label: "Xếp lịch", icon: ClipboardDocumentCheckIcon },
+      { to: "/market", label: "Chợ ca", icon: UserGroupIcon },
       { to: "/shifts", label: "Lịch làm việc", icon: CalendarDaysIcon },
       { to: "/availabilityPage", label: "Khả dụng", icon: DocumentTextIcon },
     ],
@@ -41,6 +42,8 @@ export const EMPLOYEE_NAVIGATION = (hasAvailabilityAccess) => [
   {
     label: "Công việc",
     items: [
+      { to: "/", label: "Hôm nay", icon: HomeIcon, end: true },
+      { to: "/market", label: "Chợ ca", icon: UserGroupIcon },
       { to: "/shifts", label: "Lịch làm việc", icon: CalendarDaysIcon },
       ...(hasAvailabilityAccess
         ? [{ to: "/availabilityPage", label: "Khả dụng", icon: DocumentTextIcon }]
@@ -75,6 +78,7 @@ export function getMobilePrimaryNavigation(role, hasAvailabilityAccess) {
   }
 
   return [
+    { to: "/", label: "Hôm nay", icon: HomeIcon, end: true },
     { to: "/shifts", label: "Lịch", icon: CalendarDaysIcon },
     ...(hasAvailabilityAccess
       ? [{ to: "/availabilityPage", label: "Khả dụng", icon: DocumentTextIcon }]

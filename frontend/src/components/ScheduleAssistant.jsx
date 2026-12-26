@@ -30,17 +30,10 @@ function RegistrationCheck({ shifts, summary, plan }) {
   useEffect(() => {
     const controller = new AbortController();
     const options = { signal: controller.signal };
-    Promise.all([
-      api.get(`/schedules/availability/${month}/${year}`, options),
-      api.get("/roles/employee-assignments", options),
-    ]).then(([registrations, assignments]) => {
+    api.get(`/schedules/availability/${month}/${year}`, options).then(({ data }) => {
       if (controller.signal.aborted) return;
-      const qualifications = {};
-      for (const role of assignments.data) {
-        (qualifications[role.employee_id] ??= []).push(role);
-      }
       const entries = describeAllocations(shifts, demand, plan.base, plan.days, plan.weekdays);
-      setResult(registrationWarnings(entries, plan, registrations.data.availability, qualifications));
+      setResult(registrationWarnings(entries, plan, data.availability, data.employee_roles));
     }).catch(() => {
       if (!controller.signal.aborted) setResult("error");
     });

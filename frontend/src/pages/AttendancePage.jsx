@@ -1,3 +1,5 @@
+import { getCurrentPosition } from "../utils/position";
+import { useLocation } from "react-router-dom";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import axios from "axios";
 import { Button } from "@material-tailwind/react/components/Button";
@@ -164,20 +166,6 @@ function normalizeAttendanceSettings(settings = {}) {
   };
 }
 
-function getCurrentPosition() {
-  if (!navigator.geolocation) {
-    return Promise.reject(new Error("Trình duyệt không hỗ trợ định vị GPS"));
-  }
-
-  return new Promise((resolve, reject) => {
-    navigator.geolocation.getCurrentPosition(resolve, reject, {
-      enableHighAccuracy: true,
-      timeout: 15000,
-      maximumAge: 0,
-    });
-  });
-}
-
 function notifyPopup(type, title, message) {
   if (window.appPopup) {
     window.appPopup({ type, title, message });
@@ -196,8 +184,17 @@ export default function AttendancePage() {
   const [, setError] = useState("");
   const [now, setNow] = useState(new Date());
   const [currentDay, setCurrentDay] = useState(() => formatDate(new Date()));
+  const { search } = useLocation();
   const [lateModalOpen, setLateModalOpen] = useState(false);
   const [lateForm, setLateForm] = useState({ schedule_id: "", minutes: "15", reason: "" });
+  useEffect(() => {
+    const params = new URLSearchParams(search);
+    if (isAdmin || !params.has("late")) return;
+    const minutes = params.get("late");
+    setLateForm({ schedule_id: params.get("shift") || "", reason: "",
+      minutes: ["5","10","15","20","30","45","60"].includes(minutes) ? minutes : "15" });
+    setLateModalOpen(true);
+  }, [search, isAdmin]);
   const [lateOptions, setLateOptions] = useState([]);
   const [lateOptionsLoading, setLateOptionsLoading] = useState(false);
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
@@ -246,7 +243,10 @@ export default function AttendancePage() {
       const res = await axios.get(`${API_URL}/attendance/late-request/options`, {
         headers: authHeaders(),
       });
-      setLateOptions(res.data?.options || []);
+      const options = res.data?.options || [];
+      setLateOptions(options);
+      setLateForm(form => options.some(item => String(item.schedule_id) === form.schedule_id)
+        ? form : { ...form, schedule_id: options.length === 1 ? String(options[0].schedule_id) : "" });
     } catch (err) {
       setError(err.response?.data?.message || "Không thể tải danh sách ca xin trễ");
       setLateOptions([]);

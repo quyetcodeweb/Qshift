@@ -1,10 +1,9 @@
 {
   "scripts": {
     "start": "npm --prefix backend start",
-    "dev": "npm --prefix backend run dev"
-  },
-  "devDependencies": {
-    "stylelint": "^17.6.0",
-    "stylelint-config-tailwindcss": "^1.0.1"
+    "dev": "npm --prefix backend run dev",
+    "test": "npm --prefix frontend test && npm --prefix backend test",
+    "lint": "npm --prefix frontend run lint && npm --prefix backend run lint",
+    "check": "npm run lint && npm test && npm --prefix frontend run build"
   }
 }

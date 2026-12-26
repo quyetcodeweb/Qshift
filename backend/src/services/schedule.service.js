@@ -1,3 +1,5 @@
+import { isCalendarDate, shiftBounds, intersects } from "../../../shared/shiftTime.mjs";
+import { activeEmployee, loadStaff, inTransaction, writeAssignments } from "./assignment.service.js";
 import database from "../config/db.js";
 import { isRoleMap, planRoles, RoleAllocationError } from "./roleAllocation.js";
 import { matchRoles } from "../../../shared/roleMatching.mjs";
@@ -5,40 +7,9 @@ import { shiftOverride } from "../../../shared/shiftPlan.mjs";
 import {
   getShiftsByIds,
   getEmployeeAvailability,
-  getEmployeeRoles,
   getShiftRoleRequirements,
   getScheduleSettings,
-  getEmployeeShiftCounts
 } from "../models/schedule.model.js";
-
-// ===== HELPER: Build published schedule lookup for duplicate prevention =====
-async function buildPublishedScheduleSet(month, year) {
-  console.log("[buildPublishedScheduleSet] 🔍 Loading published schedules to prevent duplicates...");
-  try {
-    const { rows: published } = await database.query(
-      `SELECT 
-        CAST(employee_id AS TEXT) as emp_id,
-        CAST(shift_id AS TEXT) as shift_id,
-        TO_CHAR(work_date, 'YYYY-MM-DD') as work_date
-       FROM schedules
-       WHERE status = 'PUBLISHED'
-         AND EXTRACT(MONTH FROM work_date) = $1
-         AND EXTRACT(YEAR FROM work_date) = $2`,
-      [month, year]
-    );
-
-    // ✅ FIX: Create keys with consistent types (as strings for Set compatibility)
-    const publishedSet = new Set(
-      published.map(row => `${Number(row.emp_id)}_${Number(row.shift_id)}_${row.work_date}`)
-    );
-    
-    console.log(`[buildPublishedScheduleSet] ✅ Loaded ${publishedSet.size} published shifts`);
-    return publishedSet;
-  } catch (error) {
-    console.error("[buildPublishedScheduleSet] ❌ Error:", error.message);
-    return new Set();
-  }
-}
 
 export async function generateSchedule({
   month,
@@ -46,28 +17,26 @@ export async function generateSchedule({
   shifts,
   constraints,
   detailed_requirements,
-  availability: frontendAvailability,
   role_requirements: roleRequirementsOverride,
   weekday_role_requirements: weekdayRoles = {},
   daily_role_requirements: dailyRoles = {},
   scheduling_settings: schedulingSettingsOverride
 }) {
-  console.log("[generateSchedule] 🚀 IMPROVED SCHEDULE GENERATION START");
-  
+
   try {
     const validationErrors = [];
-    
+
     if (!shifts || shifts.length === 0) {
       throw new Error("❌ Không có ca làm việc nào được cung cấp");
     }
-    
+
     const targetMonth = Number(month);
     const targetYear = Number(year);
     if (!Number.isInteger(targetMonth) || targetMonth < 1 || targetMonth > 12 ||
         !Number.isInteger(targetYear) || targetYear < 2000 || targetYear > 2100) {
       throw new Error("❌ Tháng và năm được yêu cầu");
     }
-    
+
     if (!detailed_requirements || Object.keys(detailed_requirements).length === 0) {
       throw new Error("❌ Vui lòng cấu hình ít nhất một ngày có ca làm việc");
     }
@@ -75,7 +44,7 @@ export async function generateSchedule({
     for (const dateStr of Object.keys(detailed_requirements)) {
       const date = new Date(`${dateStr}T00:00:00Z`);
       if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr) ||
-          Number.isNaN(date.getTime()) ||
+          !isCalendarDate(dateStr) ||
           date.getUTCFullYear() !== targetYear ||
           date.getUTCMonth() + 1 !== targetMonth) {
         validationErrors.push(`❌ Định dạng ngày không hợp lệ: ${dateStr}`);
@@ -111,55 +80,19 @@ export async function generateSchedule({
       throw new Error(`Unknown shift IDs: ${[...new Set(missingShiftIds)].join(", ")}`);
     }
 
-    const { rows: employees } = await database.query(
-      `SELECT e.employee_id, e.user_id, e.name 
-       FROM employees e`
-    );
-
-    if (employees.length === 0) {
-      throw new Error("❌ Không có nhân viên nào để xếp lịch");
-    }
-
-    // ✅ FIX: Normalize all employee_id to numbers to prevent type mismatches
-    for (const emp of employees) {
-      emp.employee_id = Number(emp.employee_id);
-    }
-
-    console.log(
-      `[generateSchedule] ✓ Dữ liệu cơ bản: ${employees.length} nhân viên, ${shiftDetails.length} ca`
-    );
-
-    const settings = await getScheduleSettings();
+    const { rows: staff } = await loadStaff();
+    const employees = staff.filter(activeEmployee).map(emp => ({
+      ...emp, employee_id: Number(emp.employee_id),
+    }));
+    const people = new Map(employees.map(emp => [emp.employee_id, emp]));
+    const qualifications = new Map(employees.map(emp => [emp.employee_id, new Set(emp.roles.map(Number))]));
     const schedulingSettings = normalizeScheduleSettings(
-      schedulingSettingsOverride || settings
+      schedulingSettingsOverride || await getScheduleSettings()
     );
-    console.log(
-      `[generateSchedule] Scheduling settings: balance=${schedulingSettings.balance_scheduling}, consecutive=${schedulingSettings.prefer_consecutive_shifts}, workday=${schedulingSettings.balance_by_workday}, roleFallback=${schedulingSettings.allow_role_fallback}, productivity=${schedulingSettings.productivity_attention}`
-    );
-
-    // ✅ NEW: Load published shifts to prevent duplicates
-    const publishedScheduleSet = await buildPublishedScheduleSet(targetMonth, targetYear);
-    const existingAssignments = await getExistingAssignments(targetMonth, targetYear);
-    const allShiftDetails = [
-      ...shiftDetails,
-      ...existingAssignments
-        .filter((assignment) => !knownShiftIds.has(assignment.shift_id))
-        .map((assignment) => ({
-          shift_id: assignment.shift_id,
-          start_time: assignment.start_time,
-          end_time: assignment.end_time,
-        })),
-    ];
-
-    const qualifications = new Map();
-    for (const emp of employees) {
-      const roles = await getEmployeeRoles(emp.employee_id);
-      qualifications.set(emp.employee_id, new Set(roles.map((role) => Number(role.role_id))));
-    }
-
     const hasRoleRequirementOverride =
       roleRequirementsOverride &&
       typeof roleRequirementsOverride === "object";
+    const savedRoles = hasRoleRequirementOverride ? [] : await getShiftRoleRequirements([...knownShiftIds]);
     const shiftRoleRequirements = {};
     for (const shift of shiftDetails) {
       const override = hasRoleRequirementOverride
@@ -167,29 +100,22 @@ export async function generateSchedule({
         : undefined;
       shiftRoleRequirements[shift.shift_id] = normalizeRoleRequirements(
         override,
-        hasRoleRequirementOverride ? [] : await getShiftRoleRequirements(shift.shift_id),
+        savedRoles.filter(role => Number(role.shift_id) === Number(shift.shift_id)),
         schedulingSettings.allow_role_fallback,
       );
     }
 
-    // ✅ IMPROVED: Get both availability data AND employee tracking set
-    const availabilityResult = await prepareAvailability(
-      month,
-      year,
-      frontendAvailability
-    );
-
-    const { employeeAvailability, employeesWithData } = availabilityResult;
-
-    console.log(
-      `[generateSchedule] 📅 Khả dụng: ${employeesWithData.size} nhân viên có dữ liệu (từ ${availabilityResult.dataSource})`
-    );
-
-    const currentShiftCounts = await getEmployeeShiftCounts(
-      employees,
-      targetMonth,
-      targetYear
-    );
+    const employeeAvailability = await prepareAvailability(month, year);
+    const calendar = new Map(employees.map(emp => [emp.employee_id, []]));
+    const employeeAssignmentCount = {};
+    // Include adjacent weeks for weekly limits, but count only this month's shifts for balancing.
+    for (const row of await getExistingAssignments(targetMonth, targetYear)) {
+      const id = row.employee_id;
+      calendar.get(id)?.push({ date: row.work_date, bounds: shiftBounds(row) });
+      if (Number(row.work_date.slice(5, 7)) === targetMonth) {
+        employeeAssignmentCount[id] = (employeeAssignmentCount[id] || 0) + 1;
+      }
+    }
 
     const requirementsByDateShift = {};
     Object.entries(detailed_requirements).forEach(([dateStr, dayConfig]) => {
@@ -222,14 +148,8 @@ export async function generateSchedule({
       throw new Error(validationErrors.join("; "));
     }
 
-    console.log(
-      `[generateSchedule] 📋 Yêu cầu: ${Object.keys(requirementsByDateShift).length} ngày, ` +
-      `${Object.values(requirementsByDateShift).reduce((sum, day) => sum + Object.values(day).reduce((a, b) => a + b, 0), 0)} tổng ca`
-    );
-
     const generatedSchedule = [];
     const assignmentDetails = {};
-    const employeeAssignmentCount = { ...currentShiftCounts };
     const employeeGeneratedCount = employees.reduce((counts, employee) => {
       counts[employee.employee_id] = 0;
       return counts;
@@ -262,17 +182,22 @@ export async function generateSchedule({
             : getRoleRequirementsForDate(shiftRoleRequirements[shiftId] || [], date),
           required, shift.shift_name, date,
         );
-        cells.push({ date, shiftId, required, roles, matches: new Map() });
+        cells.push({ date, shiftId, required, roles, bounds: shiftBounds(shift, date), matches: new Map() });
       }
     }
 
-    function availableEmployees({ date, shiftId }, candidates) {
-      const eligible = candidates.filter(({ employee_id }) => canAssign({
-        empId: employee_id, shift_id: shiftId, workDate: date,
-        generatedSchedule, publishedScheduleSet, existingAssignments,
-        employeeAvailability, employeesWithData, employeeAssignmentCount,
-        shiftDetails: allShiftDetails, max_shifts_per_week, max_shifts_per_month,
-      }).can);
+    function availableEmployees({ date, shiftId, bounds }, candidates) {
+      const eligible = candidates.filter(({ employee_id: id }) => {
+        if (!employeeAvailability[id]?.[date]?.has(shiftId)) return false;
+        if (max_shifts_per_month > 0 && (employeeAssignmentCount[id] || 0) >= max_shifts_per_month) return false;
+        const booked = calendar.get(id);
+        if (booked.some(item => intersects(bounds, item.bounds))) return false;
+        if (max_shifts_per_week > 0) {
+          const count = booked.filter(item => isInSameWeek(item.date, date)).length;
+          if (count + 1 > max_shifts_per_week) return false;
+        }
+        return true;
+      });
       return sortCandidatesForSettings({
         candidates: eligible, dateStr: date, shiftId, generatedSchedule,
         employeeAssignmentCount, employeeGeneratedCount,
@@ -281,6 +206,7 @@ export async function generateSchedule({
     }
 
     function assign(cell, employeeId, roleId) {
+      calendar.get(employeeId).push(cell);
       addAssignment(
         generatedSchedule, employeeId, cell.shiftId, cell.date, roleId,
         employeeAssignmentCount, employeeGeneratedCount, employeeGeneratedWorkdays,
@@ -328,13 +254,9 @@ export async function generateSchedule({
       };
     }
 
-    console.log(
-      `[generateSchedule] ✅ Tạo thành công: ${generatedSchedule.length} ca từ ${Object.keys(requirementsByDateShift).length} ngày`
-    );
-
     // ===== STEP 6: ENRICH AND RETURN =====
     const enrichedShifts = generatedSchedule.map((shift) => {
-      const employee = employees.find((e) => e.employee_id === shift.employee_id);
+      const employee = people.get(shift.employee_id);
       const shiftDetail = shiftDetails.find((s) => s.shift_id === shift.shift_id);
       const detail = assignmentDetails[`${shift.work_date}_${shift.shift_id}`];
       const roleDetail = detail.role_requirements.find(
@@ -375,10 +297,6 @@ export async function generateSchedule({
         : 0
     };
 
-    console.log(
-      `[generateSchedule] 📊 Thống kê: ${stats.total_shifts} ca, ${stats.unique_employees} nhân viên, tỷ lệ đáp ứng: ${stats.fulfillment_rate}%`
-    );
-
     return {
       month,
       year,
@@ -407,8 +325,8 @@ async function getExistingAssignments(month, year) {
        FROM schedules s
        JOIN shifts sh ON sh.shift_id = s.shift_id
       WHERE s.status IN ('DRAFT', 'PUBLISHED')
-        AND EXTRACT(MONTH FROM s.work_date) = $1
-        AND EXTRACT(YEAR FROM s.work_date) = $2`,
+        AND s.work_date BETWEEN make_date($2::int, $1::int, 1) - 6
+                            AND make_date($2::int, $1::int, 1) + interval '1 month 5 days'`,
     [month, year]
   );
 
@@ -495,28 +413,9 @@ function getShiftOrderIndex(shiftId, shiftDetails) {
   return sortedShiftIds.indexOf(Number(shiftId));
 }
 
-function shiftDateTime(dateStr, timeValue) {
-  const [hours = 0, minutes = 0, seconds = 0] = String(timeValue || "00:00:00")
-    .split(":")
-    .map(Number);
-  const date = new Date(`${dateStr}T00:00:00`);
-  date.setHours(hours, minutes, seconds, 0);
-  return date;
-}
-
 function getShiftBoundsForAssignment(assignment, shiftDetails) {
-  const shift = shiftDetails.find(
-    (item) => Number(item.shift_id) === Number(assignment.shift_id)
-  );
-  if (!shift) return null;
-
-  const start = shiftDateTime(assignment.work_date, shift.start_time);
-  const end = shiftDateTime(assignment.work_date, shift.end_time);
-  if (end <= start) {
-    end.setDate(end.getDate() + 1);
-  }
-
-  return { start, end };
+  const shift = shiftDetails.find(item => Number(item.shift_id) === Number(assignment.shift_id));
+  return shift ? shiftBounds(shift, assignment.work_date) : null;
 }
 
 function getConsecutiveShiftCountIfAssigned({
@@ -552,7 +451,7 @@ function getConsecutiveShiftCountIfAssigned({
   for (let index = candidateIndex - 1; index >= 0; index -= 1) {
     const previous = assignments[index];
     const current = assignments[index + 1];
-    const gap = current.bounds.start.getTime() - previous.bounds.end.getTime();
+    const gap = current.bounds.start - previous.bounds.end;
     if (gap < 0 || gap > toleranceMs) break;
     consecutiveCount += 1;
   }
@@ -560,7 +459,7 @@ function getConsecutiveShiftCountIfAssigned({
   for (let index = candidateIndex + 1; index < assignments.length; index += 1) {
     const previous = assignments[index - 1];
     const current = assignments[index];
-    const gap = current.bounds.start.getTime() - previous.bounds.end.getTime();
+    const gap = current.bounds.start - previous.bounds.end;
     if (gap < 0 || gap > toleranceMs) break;
     consecutiveCount += 1;
   }
@@ -738,273 +637,17 @@ function getRoleRequirementsForDate(requirements, dateStr) {
   return [...byRole.values()];
 }
 
-function normalizeDateKey(value) {
-  if (value instanceof Date && !Number.isNaN(value.getTime())) {
-    return value.toISOString().slice(0, 10);
-  }
-
-  if (typeof value === "string") {
-    const match = value.match(/^\d{4}-\d{2}-\d{2}/);
-    if (match) return match[0];
-  }
-
-  const date = new Date(value);
-  if (!Number.isNaN(date.getTime())) {
-    return date.toISOString().slice(0, 10);
-  }
-
-  return null;
-}
-
-async function prepareAvailability(month, year, frontendAvailability) {
+async function prepareAvailability(month, year) {
   const employeeAvailability = {};
-  const employeesWithData = new Set();
-  let dataSource = "none";
-
-  // Availability stored in the database is the only scheduling authority.
-  // Client payloads can be stale or manipulated and must not make an employee eligible.
-  const hasFrontendData = false;
-  if (frontendAvailability && typeof frontendAvailability === "object") {
-    console.warn("[prepareAvailability] Ignoring client-provided availability");
+  const registrations = await getEmployeeAvailability(month, year);
+  for (const row of registrations) {
+    const id = Number(row.employee_id);
+    const days = employeeAvailability[id] ??= {};
+    (days[row.work_date] ??= new Set()).add(Number(row.shift_id));
   }
-
-  const addAvailabilityRecord = (employeeId, workDate, shiftId) => {
-    const empId = Number(employeeId);
-    const normalizedDate = normalizeDateKey(workDate);
-    const numShiftId = Number(shiftId);
-
-    if (
-      Number.isNaN(empId) ||
-      empId <= 0 ||
-      !normalizedDate ||
-      Number.isNaN(numShiftId) ||
-      numShiftId <= 0
-    ) {
-      return false;
-    }
-
-    if (!employeeAvailability[empId]) {
-      employeeAvailability[empId] = {};
-    }
-
-    if (!employeeAvailability[empId][normalizedDate]) {
-      employeeAvailability[empId][normalizedDate] = new Set();
-    }
-
-    employeeAvailability[empId][normalizedDate].add(numShiftId);
-    employeesWithData.add(empId);
-    return true;
-  };
-
-  const availability = await getEmployeeAvailability(month, year);
-  console.log(`[prepareAvailability] Found ${availability.length} database availability records`);
-
-  availability.forEach((record) => {
-    addAvailabilityRecord(record.employee_id, record.work_date, record.shift_id);
-  });
-
-  if (hasFrontendData) {
-    dataSource = availability.length > 0 ? "database+frontend" : "frontend";
-    console.log(`[prepareAvailability] 📥 Merging frontend data: ${Object.keys(frontendAvailability).length} employees`);
-
-    Object.entries(frontendAvailability).forEach(([employeeIdStr, dateShifts]) => {
-      const empId = Number(employeeIdStr);
-
-      if (Number.isNaN(empId) || empId <= 0) {
-        console.warn(`[prepareAvailability] ⚠️ Invalid employee ID: ${employeeIdStr}`);
-        return;
-      }
-
-      // ✅ Mark employee as having submitted availability (even if empty)
-      employeesWithData.add(empId);
-
-      if (!dateShifts || typeof dateShifts !== "object" || Object.keys(dateShifts).length === 0) {
-        console.log(`[prepareAvailability] ℹ️ Employee ${empId}: submitted but no available dates`);
-        return;
-      }
-
-      if (!employeeAvailability[empId]) {
-        employeeAvailability[empId] = {};
-      }
-
-      Object.entries(dateShifts).forEach(([workDate, shiftIds]) => {
-        if (!normalizeDateKey(workDate)) {
-          console.warn(`[prepareAvailability] ⚠️ Invalid date: ${workDate}`);
-          return;
-        }
-
-        const shifts = Array.isArray(shiftIds) ? shiftIds : [shiftIds];
-        shifts.forEach((shiftId) => {
-          addAvailabilityRecord(empId, workDate, shiftId);
-        });
-      });
-    });
-
-    console.log(`[prepareAvailability] ✅ Merged: ${employeesWithData.size} employees with data`);
-  } else {
-    dataSource = "database";
-    console.log(`[prepareAvailability] ✅ Database: ${employeesWithData.size} employees with availability`);
-  }
-
-  return {
-    employeeAvailability,
-    employeesWithData,
-    dataSource,
-    stats: {
-      totalEmployeesWithData: employeesWithData.size,
-      totalRecords: Object.values(employeeAvailability).reduce(
-        (sum, empDates) => sum + Object.keys(empDates).length,
-        0
-      )
-    }
-  };
+  return employeeAvailability;
 }
 
-/**
- * Helper: Check if two shifts overlap in time
- */
-function doShiftsOverlap(shift1, shift2) {
-  const start1 = shift1.start_time; // "HH:MM:SS"
-  const end1 = shift1.end_time;
-  const start2 = shift2.start_time;
-  const end2 = shift2.end_time;
-
-  // Simple string comparison works for HH:MM:SS format
-  // Shifts overlap if: start1 < end2 AND start2 < end1
-  return start1 < end2 && start2 < end1;
-}
-
-/**
- * Helper: Check if an employee can be assigned to a shift
- * 
- * ✅ CRITICAL FIX: 
- * - Employees WITHOUT availability data are REJECTED
- * - Uses publishedScheduleSet to prevent duplicate assignments
- * - Optimized with Set for O(1) lookups
- */
-function canAssign({
-  empId,
-  shift_id,
-  workDate,
-  generatedSchedule,
-  publishedScheduleSet,
-  existingAssignments,
-  employeeAvailability,
-  employeesWithData,
-  employeeAssignmentCount,
-  shiftDetails,
-  max_shifts_per_week,
-  max_shifts_per_month
-}) {
-  // ✅ FIX: Normalize empId to number (might be string from Object.entries)
-  empId = Number(empId);
-  shift_id = Number(shift_id);
-
-  // ===== CHECK 1: Published shift duplicate =====
-  const assignmentKey = `${empId}_${shift_id}_${workDate}`;
-  if (publishedScheduleSet && publishedScheduleSet.has(assignmentKey)) {
-    return { can: false, reason: "Already has published shift for this date/shift" };
-  }
-
-  // ===== CHECK 2: Already assigned in this generation =====
-  if (
-    generatedSchedule.some(
-      (s) =>
-        s.employee_id === empId &&
-        s.shift_id === shift_id &&
-        s.work_date === workDate
-    )
-  ) {
-    return { can: false, reason: "Đã được gán ca này" };
-  }
-
-  // ===== CHECK 3: CRITICAL FIX - Availability check =====
-  // 🚨 THIS IS THE KEY FIX:
-  // Only allow assignment if employee is in employeesWithData Set
-  // If employee has NO availability data, REJECT
-  if (!employeesWithData.has(empId)) {
-    return { can: false, reason: "Employee has not confirmed availability" };
-  }
-
-  // Employee has availability data - now check specific date/shift
-  const empAvailability = employeeAvailability[empId];
-  if (!empAvailability || !empAvailability[workDate]) {
-    return { can: false, reason: "Không có sẵn" };
-  }
-
-  if (!empAvailability[workDate].has(shift_id)) {
-    return { can: false, reason: "Không có sẵn cho ca này" };
-  }
-
-  const candidate = { employee_id: empId, shift_id, work_date: workDate };
-  const candidateBounds = getShiftBoundsForAssignment(candidate, shiftDetails);
-  const occupiedAssignments = [...generatedSchedule, ...(existingAssignments || [])];
-  const conflictingAssignment = occupiedAssignments.find((assignment) => {
-    if (Number(assignment.employee_id) !== empId) return false;
-    const assignmentBounds = getShiftBoundsForAssignment(assignment, shiftDetails);
-    return candidateBounds && assignmentBounds &&
-      candidateBounds.start < assignmentBounds.end &&
-      assignmentBounds.start < candidateBounds.end;
-  });
-
-  if (conflictingAssignment) {
-    return { can: false, reason: "Shift time conflicts with an existing assignment" };
-  }
-
-  // ===== CHECK 4: Overlapping shifts on the same date =====
-  if (shiftDetails && shiftDetails.length > 0) {
-    const newShift = shiftDetails.find((s) => s.shift_id === shift_id);
-    const conflictingShift = generatedSchedule.find((s) => {
-      if (s.employee_id !== empId || s.work_date !== workDate) {
-        return false;
-      }
-      const existingShift = shiftDetails.find((sd) => sd.shift_id === s.shift_id);
-      return existingShift && newShift && doShiftsOverlap(newShift, existingShift);
-    });
-
-    if (conflictingShift) {
-      return { can: false, reason: "Xung đột giờ ca trên cùng ngày" };
-    }
-  }
-
-  // ===== CHECK 5: Max per month check =====
-  const monthlyLimit = Number(max_shifts_per_month);
-  if (
-    Number.isFinite(monthlyLimit) &&
-    monthlyLimit > 0 &&
-    (employeeAssignmentCount[empId] || 0) >= monthlyLimit
-  ) {
-    return {
-      can: false,
-      reason: `Đạt giới hạn ca/tháng (${monthlyLimit})`
-    };
-  }
-
-  // ===== CHECK 6: Max per week check =====
-  const weeklyLimit = Number(max_shifts_per_week);
-  if (Number.isFinite(weeklyLimit) && weeklyLimit > 0) {
-    const workDateObj = new Date(`${workDate}T00:00:00Z`);
-    const shiftsThisWeek = [...generatedSchedule, ...(existingAssignments || [])].filter((s) => {
-      return (
-        Number(s.employee_id) === empId &&
-        isInSameWeek(new Date(`${s.work_date}T00:00:00Z`), workDateObj)
-      );
-    }).length;
-
-    if (shiftsThisWeek + 1 > weeklyLimit) {
-      return {
-        can: false,
-        reason: `Vượt giới hạn ca/tuần (${weeklyLimit})`
-      };
-    }
-  }
-
-  return { can: true, reason: "OK" };
-}
-
-/**
- * Helper: Add assignment to schedule
- */
 function addAssignment(
   generatedSchedule,
   employeeId,
@@ -1053,89 +696,9 @@ function isInSameWeek(date1, date2) {
   return mondayKey(date1) === mondayKey(date2);
 }
 
-// ===== REST OF FUNCTIONS UNCHANGED =====
-
-export async function saveDraftSchedule({ month, year, shifts }) {
-  console.log(`[saveDraftSchedule] Lưu ${shifts.length} ca`);
-
-  const connection = await database.connect();
-
-  try {
-    await connection.query("BEGIN");
-
-    for (const shift of shifts) {
-      const { employee_id, shift_id, work_date, role_id, status = "DRAFT" } =
-        shift;
-
-      await connection.query(
-        `INSERT INTO schedules (employee_id, shift_id, work_date, role_id, status)
-         VALUES ($1, $2, $3, $4, $5)
-         ON CONFLICT (employee_id, work_date, shift_id, status) DO UPDATE SET status = EXCLUDED.status, role_id = EXCLUDED.role_id`,
-        [employee_id, shift_id, work_date, role_id || null, status]
-      );
-    }
-
-    await connection.query("COMMIT");
-    console.log("[saveDraftSchedule] ✓ Lưu thành công");
-
-    return {
-      message: "Bản nháp đã được lưu",
-      count: shifts.length,
-      status: "DRAFT"
-    };
-  } catch (error) {
-    await connection.query("ROLLBACK");
-    throw error;
-  } finally {
-    connection.release();
-  }
-}
-
-export async function publishScheduleService({ month, year, shifts, schedule_id }) {
-  console.log(
-    "[publishScheduleService] Công bố",
-    shifts?.length || "tất cả",
-    "ca"
-  );
-
-  const connection = await database.connect();
-
-  try {
-    await connection.query("BEGIN");
-
-    if (shifts && shifts.length > 0) {
-      for (const shift of shifts) {
-        const { employee_id, shift_id, work_date, role_id = null } = shift;
-
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(work_date)) {
-          console.warn("[publishScheduleService] Định dạng ngày không hợp lệ:", work_date);
-        }
-
-        await connection.query(
-          `INSERT INTO schedules (employee_id, shift_id, work_date, role_id, status)
-           VALUES ($1, $2, $3, $4, 'PUBLISHED')
-           ON CONFLICT (employee_id, work_date, shift_id, status) DO UPDATE SET status = 'PUBLISHED', role_id = EXCLUDED.role_id`,
-          [employee_id, shift_id, work_date, role_id]
-        );
-      }
-      console.log("[publishScheduleService] ✓ Công bố", shifts.length, "ca");
-    } else if (schedule_id) {
-      throw new Error("Publishing requires an explicit list of schedule assignments");
-    }
-
-    await connection.query("COMMIT");
-    console.log("[publishScheduleService] ✓ Công bố thành công");
-
-    return {
-      message: "Lịch đã được công bố",
-      status: "PUBLISHED"
-    };
-  } catch (error) {
-    await connection.query("ROLLBACK");
-    throw error;
-  } finally {
-    connection.release();
-  }
+export async function saveDraftSchedule({ shifts }) {
+  await inTransaction(client => writeAssignments(client, shifts, "DRAFT"));
+  return { message: "Bản nháp đã được lưu", count: shifts.length, status: "DRAFT" };
 }
 
 export async function getSchedulesForEmployee(employeeId, month, year) {

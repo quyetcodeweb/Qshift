@@ -1,3 +1,5 @@
+import marketRoutes from "./routes/market.routes.js";
+import personalRoutes from "./routes/personal.routes.js";
 import express from "express";
 import cors from "cors";
 import shiftRoutes from "./routes/shift.routes.js";
@@ -60,6 +62,8 @@ app.get("/api/db-check", verifyToken, verifyAdmin, async (req, res) => {
   }
 });
 
+app.use("/api/market", marketRoutes);
+app.use("/api/personal", personalRoutes);
 app.use("/api/shifts", shiftRoutes);
 app.use("/api/users", userRoutes);
 app.use("/api/employees", employeeRoutes);

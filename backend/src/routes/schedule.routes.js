@@ -1,3 +1,6 @@
+import {
+  saveDraftWithName, getDraftsList, getDraftDetail, updateDraftByName, deleteDraftByName,
+} from "../controllers/scheduleDraft.controller.js";
 import express from "express";
 import {
   listRoleTemplates, createRoleTemplate, deleteRoleTemplate,
@@ -18,11 +21,6 @@ import {
   getScheduleNotes,
   getSupplementalRequests,
   getEmployeeStats,
-  saveDraftWithName,
-  getDraftsList,
-  getDraftDetail,
-  updateDraftByName,
-  deleteDraftByName,
   createSingleSchedule,
   updateSingleSchedule,
   deleteSingleSchedule,

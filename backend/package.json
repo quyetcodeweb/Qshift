@@ -8,6 +8,7 @@
     "dev": "nodemon src/server.js",
     "db:init": "node init-postgres.js",
     "db:check": "node check-postgres.js",
+    "lint": "eslint src test *.js && cd .. && eslint --config backend/eslint.config.js shared api",
     "test": "node test/roleAllocation.test.js && node test/scheduleAssistant.test.js && node test/previewAssistant.test.js && node test/postgres.test.js"
   },
   "keywords": [],
@@ -22,9 +23,13 @@
     "express": "^5.2.1",
     "jsonwebtoken": "^9.0.3",
     "nodemailer": "^8.0.10",
-    "pg": "^8.23.1"
+    "pg": "^8.23.1",
+    "web-push": "^3.6.7"
   },
   "devDependencies": {
+    "@eslint/js": "^9.39.4",
+    "eslint": "^9.39.4",
+    "globals": "^17.4.0",
     "nodemon": "^3.1.14"
   }
 }

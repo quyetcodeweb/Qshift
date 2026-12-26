@@ -1,3 +1,4 @@
+import WeekTools from "../components/WeekTools";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import axios from "axios";
 import { useLocation } from "react-router-dom";
@@ -79,6 +80,7 @@ export default function AvailabilityPage() {
   const [employeeId, setEmployeeId] = useState("");
   const [month, setMonth] = useState(requestedMonth || new Date().getMonth() + 1);
   const [year, setYear] = useState(requestedYear || new Date().getFullYear());
+  const [busyDays, setBusyDays] = useState([]);
   const [grid, setGrid] = useState({});
   const [originalGrid, setOriginalGrid] = useState({});
   const [loading, setLoading] = useState(false);
@@ -122,6 +124,15 @@ export default function AvailabilityPage() {
     [grid],
   );
 
+  const hours = useMemo(() => {
+    const minutes = t => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+    const total = shifts.reduce((sum, shift) => {
+      if (!shift.start_time || !shift.end_time) return sum;
+      const duration = (minutes(shift.end_time) - minutes(shift.start_time) + 1440) % 1440 || 1440;
+      return sum + duration * Object.values(grid).filter(row => row[shift.shift_id]).length;
+    }, 0);
+    return (total / 60).toLocaleString("vi-VN", { maximumFractionDigits: 1 });
+  }, [grid, shifts]);
   const hasChanged = useMemo(
     () => JSON.stringify(grid) !== JSON.stringify(originalGrid),
     [grid, originalGrid],
@@ -183,6 +194,7 @@ export default function AvailabilityPage() {
         }
       });
 
+      setBusyDays([]);
       setGrid(nextGrid);
       setOriginalGrid(JSON.parse(JSON.stringify(nextGrid)));
     },
@@ -237,7 +249,8 @@ export default function AvailabilityPage() {
           : Promise.resolve({ data: null }),
       ]);
       const accessSnapshot = readAccess();
-      const fallbackAvailability = Array.isArray(accessSnapshot?.availability)
+      const fallbackAvailability = isEmployee && Number(accessSnapshot?.month) === Number(month) &&
+        Number(accessSnapshot?.year) === Number(year) && Array.isArray(accessSnapshot?.availability)
         ? accessSnapshot.availability
         : [];
       const records = res.data.length > 0 ? res.data : fallbackAvailability;
@@ -281,17 +294,12 @@ export default function AvailabilityPage() {
   }, [fetchInit]);
 
   useEffect(() => {
-    if (
-      isEmployee &&
-      !searchParams.get("month") &&
-      !searchParams.get("year") &&
-      employeeAccess?.month &&
-      employeeAccess?.year
-    ) {
-      setMonth(Number(employeeAccess.month));
-      setYear(Number(employeeAccess.year));
+    if (isEmployee && requestedMonth && requestedYear) {
+      setMonth(requestedMonth);
+      setYear(requestedYear);
     }
-  }, [employeeAccess?.month, employeeAccess?.year, isEmployee, searchParams]);
+  }, [isEmployee, requestedMonth, requestedYear]);
+
 
   useEffect(() => {
     if (!isEmployee || !employeeId) {
@@ -324,6 +332,7 @@ export default function AvailabilityPage() {
   useEffect(() => {
     if (!shifts.length) return;
     const nextGrid = createEmptyGrid(month, year, shifts);
+    setBusyDays([]);
     setGrid(nextGrid);
     setOriginalGrid(nextGrid);
   }, [createEmptyGrid, month, shifts, year]);
@@ -367,6 +376,7 @@ export default function AvailabilityPage() {
   const toggle = (day, shiftId) => {
     if (!canEditGrid) return;
 
+    setBusyDays(days => days.filter(item => item !== Number(day)));
     setGrid((prev) => ({
       ...prev,
       [day]: {
@@ -392,6 +402,7 @@ export default function AvailabilityPage() {
           { headers: authHeaders() },
         );
 
+        localStorage.removeItem(["qshift.draft", userId, requestMeta?.id, year, month].join("."));
         const nextAccess = {
           ...(employeeAccess || {}),
           month,
@@ -673,7 +684,8 @@ export default function AvailabilityPage() {
                   <CheckCircleIcon className="h-4 w-4" />
                   Đã chọn
                 </div>
-                <div className="mt-1 text-xl font-bold text-gray-950">{selectedCount}</div>
+                <div className="mt-1 text-xl font-bold text-gray-950">{selectedCount} ca</div>
+                <p className="text-xs text-slate-500">{hours} giờ đăng ký</p>
               </div>
             </div>
 
@@ -734,7 +746,7 @@ export default function AvailabilityPage() {
           </div>
         </Card>
 
-        <Card className="flex h-[clamp(20rem,70dvh,50rem)] flex-col overflow-hidden rounded-md border border-gray-200 bg-white shadow-sm max-lg:h-[min(42rem,70dvh)]">
+        <Card className="flex h-[clamp(32rem,80dvh,56rem)] flex-col overflow-hidden rounded-md border border-gray-200 bg-white shadow-sm">
           <div className="flex flex-col gap-3 border-b border-gray-100 p-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <Typography variant="h6" className="font-bold text-gray-950">
@@ -780,6 +792,10 @@ export default function AvailabilityPage() {
             </div>
           </div>
 
+          {isEmployee && canEditGrid && !loading && requestMeta?.id && shifts.length > 0 && Object.keys(grid).length === daysInMonth &&
+            <WeekTools key={[userId, requestMeta.id, year, month].join("-")} grid={grid} original={originalGrid}
+              month={month} year={year} owner={userId} requestId={requestMeta.id} suggestion={location.state?.availability} busyDays={busyDays} shifts={shifts}
+              change={(next, busy) => { setGrid(next); setBusyDays(busy); }} />}
           {!employeeId ? (
             <div className="flex flex-1 items-center justify-center p-8 text-center text-sm font-medium text-gray-500">
               Đang tải dữ liệu nhân viên...
@@ -825,8 +841,15 @@ export default function AvailabilityPage() {
                       return (
                         <tr key={day} className="group">
                           <td className="sticky left-0 z-10 border-b border-r border-gray-100 bg-white px-4 py-3 group-hover:bg-blue-50">
-                            <div className="text-sm font-bold text-gray-950">{day}</div>
-                            <div className="text-xs font-medium text-gray-500">{formatDate(dateValue)}</div>
+                            <div className="text-sm font-bold capitalize text-gray-950">{new Date(dateValue + "T00:00:00").toLocaleDateString("vi-VN", { weekday: "short" })} · {day}</div>
+                            {isEmployee && canEditGrid ? <button type="button" aria-pressed={busyDays.includes(Number(day))}
+                              className="mt-1 rounded bg-slate-50 px-1 py-1 text-xs font-semibold text-slate-600 aria-pressed:bg-amber-100 aria-pressed:text-amber-900"
+                              onClick={() => {
+                                const busy = busyDays.includes(Number(day));
+                                setBusyDays(items => busy ? items.filter(item => item !== Number(day)) : [...items, Number(day)]);
+                                if (!busy) setGrid(prev => ({ ...prev, [day]: Object.fromEntries(shifts.map(item => [item.shift_id, false])) }));
+                              }}>{busyDays.includes(Number(day)) ? "✓ Bận cả ngày" : "Bận cả ngày"}</button>
+                              : <div className="text-xs font-medium text-gray-500">{formatDate(dateValue)}</div>}
                           </td>
                           {shifts.map((shift) => {
                             const checked = Boolean(grid[day]?.[shift.shift_id]);

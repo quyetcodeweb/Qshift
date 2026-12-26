@@ -171,7 +171,9 @@ async function buildPayrollDetails({ employeeId, startDate, endDate, settings })
       checkIn && scheduledStart && checkIn > scheduledStart ? checkIn : scheduledStart;
     const overlapEnd =
       checkOut && scheduledEnd && checkOut < scheduledEnd ? checkOut : scheduledEnd;
-    const resolvedPay = row.resolution_action === "PAY";
+    const invalidResolution = row.resolution_action === "PAY" && settings.calculation_mode === "attendance" &&
+      (!checkIn || !checkOut || overlapEnd <= overlapStart);
+    const resolvedPay = row.resolution_action === "PAY" && !invalidResolution;
     const hasValidTimes = Boolean(checkIn && checkOut);
     const basePayableMinutes =
       hasValidTimes && overlapStart && overlapEnd
@@ -195,7 +197,7 @@ async function buildPayrollDetails({ employeeId, startDate, endDate, settings })
     const hourlyRate = Number(row.hourly_rate || 0);
     const isValidByAttendance = hasValidTimes && basePayableMinutes > 0;
     const isPayable =
-      row.resolution_action === "PAY" || (row.resolution_action !== "NO_PAY" && isValidByAttendance);
+      resolvedPay || (row.resolution_action !== "NO_PAY" && isValidByAttendance);
     const payableMinutes =
       isPayable && settings.calculation_mode === "shift"
         ? scheduledMinutes
@@ -240,11 +242,8 @@ async function buildPayrollDetails({ employeeId, startDate, endDate, settings })
       is_started: isStarted,
       is_ended: isEnded,
       is_payable: isPayable,
-      is_resolved: Boolean(row.resolution_action),
-      needs_resolution:
-        !row.resolution_action &&
-        isIssueDue &&
-        (!isValidByAttendance || row.attendance_status === "LATE" || lateMinutes > 0),
+      is_resolved: Boolean(row.resolution_action) && !invalidResolution,
+      needs_resolution: invalidResolution || (!row.resolution_action && isIssueDue && (!isValidByAttendance || row.attendance_status === "LATE" || lateMinutes > 0)),
       calculation_mode: settings.calculation_mode,
     };
   });
@@ -447,8 +446,23 @@ export async function resolvePayrollSchedule(req, res) {
       return res.status(400).json({ message: "schedule_id khong hop le" });
     }
 
-    if (action === "PAY" && settings.calculation_mode === "attendance" && (!overrideCheckIn || !overrideCheckOut)) {
-      return res.status(400).json({ message: "Can nhap du gio cham cong khi tinh theo gio cham cong" });
+    if (action === "PAY" && settings.calculation_mode === "attendance") {
+      const start = parseDateTime(overrideCheckIn);
+      const end = parseDateTime(overrideCheckOut);
+      if (!start || !end || end <= start) {
+        return res.status(400).json({ message: "Giờ ra phải sau giờ vào. Với ca qua đêm, hãy chọn ngày ra là ngày hôm sau." });
+      }
+      const { rows } = await database.query(
+        `SELECT s.work_date, sh.start_time, sh.end_time FROM schedules s JOIN shifts sh USING (shift_id)
+          WHERE s.schedule_id=$1 AND s.status='PUBLISHED'`, [scheduleId]);
+      if (!rows.length) return res.status(404).json({ message: "Không tìm thấy ca đã công bố." });
+      const shift = rows[0];
+      const from = shiftDateTime(shift.work_date, shift.start_time);
+      const to = shiftDateTime(shift.work_date, shift.end_time);
+      if (to <= from) to.setTime(to.getTime() + 86400000);
+      if (end <= from || start >= to) {
+        return res.status(400).json({ message: "Thời gian chấm công phải nằm ít nhất một phần trong ca làm." });
+      }
     }
 
     await database.query(

@@ -1,0 +1,28 @@
+@media (prefers-reduced-motion: no-preference) {
+  [data-employee-view] main > div > :is(section, article, div) {
+    animation: qs-enter .28s ease-out both;
+  }
+  @keyframes qs-enter {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+}
+[data-employee-view="night"] {
+  --qs-canvas: #101727;
+  color-scheme: dark;
+}
+[data-employee-view="night"] :is(main, main .text-slate-800, main .text-slate-700) { color: #eff4ff; }
+[data-employee-view="night"] :is(main .bg-white, main select, main input, header.sticky, nav.fixed) {
+  background-color: #1e293b;
+  border-color: #334155;
+}
+[data-employee-view="night"] main :is(.bg-indigo-50, .bg-amber-50) { background-color: #263451; --tw-ring-color: #354668; }
+[data-employee-view="night"] :is(header.sticky, nav.fixed) :is(a, button):not(.bg-indigo-600),
+[data-employee-view="night"] main :is(.text-indigo-700, .text-indigo-800, .text-indigo-900, .text-amber-900) { color: #c5ceff; }
+[data-employee-view="night"] main :is(.text-slate-500, .text-slate-600) { color: #c1cce0; }
+[data-employee-view="night"] main .text-red-700 { color: #fda4af; }
+[data-employee-view="night"] main * { border-color: #394968; }
+[data-employee-view="night"] main button:hover { background-color: #394968; }
+[data-employee-view="night"] nav.fixed [aria-current="page"] { background-color: #354668; }
+[data-employee-view="night"] nav.fixed :is(a,button):hover { background-color: #263451; }
+[data-employee-view="night"] main a:hover { background-color: #263451; }

@@ -72,3 +72,7 @@ export function hasValues(plan, predicate) {
   return [plan.base, ...Object.values(plan.weekdays || {}), ...Object.values(plan.days)]
     .some((row) => Object.values(row).some(predicate));
 }
+
+export function normalizeCount(value) {
+  return Math.max(0, Number.parseInt(value, 10) || 0);
+}
