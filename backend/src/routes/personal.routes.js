@@ -1,4 +1,5 @@
 import { pushKey, runPush, sendPush, validateDevice } from "../services/push.service.js";
+import { isReminderJob } from "../services/reminderAuth.js";
 import express from "express";
 import { createHash, randomBytes } from "node:crypto";
 import db from "../config/db.js";
@@ -31,6 +32,13 @@ router.get("/dispatch", async (req, res) => {
     return res.sendStatus(403);
   }
   res.json(await runPush());
+});
+
+router.post("/dispatch", async (req, res) => {
+  if (!await isReminderJob(req.headers.authorization)) return res.sendStatus(403);
+  const result = await runPush();
+  if (result.configured === false || result.failed) return res.sendStatus(503);
+  res.sendStatus(204);
 });
 
 router.use(verifyToken, verifyEmployee);

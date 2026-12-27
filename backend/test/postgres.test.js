@@ -92,6 +92,12 @@ test("Qshift API with an isolated PostgreSQL schema", async t => {
   await query("INSERT INTO users(username,password,role) VALUES ('admin',$1,'ADMIN')", [await bcrypt.hash(password, 4)]);
   admin = await login("admin", password);
   assert.ok((await api("/db-check")).success);
+  for (const method of ["POST", "GET"]) {
+    const dispatch = await fetch(base + "/personal/dispatch", {
+      method, headers: { Authorization: "Bearer " + admin },
+    });
+    assert.equal(dispatch.status, 403);
+  }
   const passwordPath = "/users/me/password";
   const adminChange = { currentPassword: password, newPassword: randomUUID() };
   const wrongPassword = await api(passwordPath, "PUT", {

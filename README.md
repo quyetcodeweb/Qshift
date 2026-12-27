@@ -152,11 +152,15 @@ migration lúc khởi động. Triển khai frontend và backend cùng phiên b�
 1. Chạy `npx web-push generate-vapid-keys` trong thư mục `backend` sau khi cài gói.
    Cấu hình `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` và `VAPID_SUBJECT` (ví dụ `mailto:admin@example.org`)
    trong môi trường backend. Giữ ổn định cặp khóa giữa các lần triển khai. Không commit khóa riêng.
-2. Với `npm start`, máy chủ kiểm tra mỗi phút nếu có đủ cấu hình. Với Vercel hoặc môi trường
-   serverless, đặt `CRON_SECRET` là giá trị ngẫu nhiên riêng và cấu hình tác vụ định kỳ mỗi phút
-   gọi `GET /api/personal/dispatch` với header `Authorization: Bearer <CRON_SECRET>`.
-   Có thể thêm thuộc tính `"crons": [{"path":"/api/personal/dispatch","schedule":"* * * * *"}]`
-   vào cấu hình Vercel đang dùng nếu gói triển khai hỗ trợ tần suất này. Chọn một bộ định giờ.
+2. Trên Production của Qshift, `.github/workflows/push-reminders.yml` yêu cầu kiểm tra
+   mỗi 5 phút và cho phép chạy thủ công từ GitHub Actions. GitHub có thể chạy trễ.
+   Tác vụ dùng danh tính OIDC ngắn hạn để gọi `POST /api/personal/dispatch`.
+   Backend xác minh kho mã, nhánh main, tên workflow và địa chỉ nhận yêu cầu.
+   Khi đổi kho mã hoặc tên miền, cập nhật cả workflow và `backend/src/services/reminderAuth.js`.
+   Giữ khóa VAPID riêng trong môi trường backend. Các thiết bị phải đăng ký lại nếu đổi khóa.
+   Với `npm start`, máy chủ kiểm tra mỗi phút nếu có đủ cấu hình. Các triển khai riêng
+   có thể dùng `GET /api/personal/dispatch` với header `Authorization: Bearer <CRON_SECRET>`.
+   Chỉ cấu hình một bộ định giờ cho mỗi cơ sở dữ liệu.
 3. Đăng nhập bằng tài khoản nhân viên trên HTTPS. Mở Hôm nay → Thông báo đẩy và nhắc ca,
    chọn thời gian, nhấn Bật thông báo, cho phép trên thiết bị rồi nhấn Gửi thử.
    Nếu ứng dụng chưa được cài trên iPhone, mở bằng Safari và thêm vào màn hình chính trước.
