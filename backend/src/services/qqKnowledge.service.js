@@ -1,16 +1,17 @@
 import { readFileSync } from "node:fs";
+import { optionalQQText } from "./qqText.js";
 import { callAI } from "./aiProvider.service.js";
 import { isWorkQuestion, isConversationRequest } from "./qqConversation.service.js";
 import { normalize, searchDocuments, saveMemory, listMemories } from "./qqLibrary.service.js";
 
 const guides = [
-  ["Qshift", new URL("../../knowledge/qshift-guide.md", import.meta.url)],
-  ["Hướng dẫn nhân viên", new URL("../../knowledge/employee-guide.md", import.meta.url)],
-  ["Chấm công", new URL("../../knowledge/attendance.md", import.meta.url)],
-  ["Câu hỏi thường gặp", new URL("../../knowledge/faq.md", import.meta.url)],
-  ["Chính sách công ty", new URL("../../knowledge/company-policy.md", import.meta.url)],
-  ["Hướng dẫn quản trị", new URL("../../knowledge/admin-guide.md", import.meta.url), "ADMIN"],
-  ["Xếp lịch tự động", new URL("../../knowledge/scheduling.md", import.meta.url), "ADMIN"],
+  ["Qshift", optionalQQText(() => readFileSync(new URL("../../knowledge/qshift-guide.md", import.meta.url), "utf8"))],
+  ["Hướng dẫn nhân viên", optionalQQText(() => readFileSync(new URL("../../knowledge/employee-guide.md", import.meta.url), "utf8"))],
+  ["Chấm công", optionalQQText(() => readFileSync(new URL("../../knowledge/attendance.md", import.meta.url), "utf8"))],
+  ["Câu hỏi thường gặp", optionalQQText(() => readFileSync(new URL("../../knowledge/faq.md", import.meta.url), "utf8"))],
+  ["Chính sách công ty", optionalQQText(() => readFileSync(new URL("../../knowledge/company-policy.md", import.meta.url), "utf8"))],
+  ["Hướng dẫn quản trị", optionalQQText(() => readFileSync(new URL("../../knowledge/admin-guide.md", import.meta.url), "utf8")), "ADMIN"],
+  ["Xếp lịch tự động", optionalQQText(() => readFileSync(new URL("../../knowledge/scheduling.md", import.meta.url), "utf8")), "ADMIN"],
 ];
 const missingPolicy = "Mình chưa tìm thấy quy định này trong tài liệu bạn được xem. Bạn hỏi quản lý hoặc người phụ trách nhân sự để xác nhận nhé.";
 
@@ -40,8 +41,8 @@ function passages(title, body) {
   return result;
 }
 
-const builtins = guides.flatMap(([title, url, role]) =>
-  passages(title, readFileSync(url, "utf8")).map(item => ({ ...item, role })));
+const builtins = guides.flatMap(([title, body, role]) =>
+  passages(title, body).map(item => ({ ...item, role })));
 
 const stop = new Set("qq minh tui toi em anh chi cho hoi co the la gi cua va voi de thi duoc nhu nao khong hay giup nhung khi theo o dau xem cach tai sao vay nha nhe mot nhieu bao may ve muon can trong nay ntn ty noi quy chinh sach lieu".split(" "));
 function tokens(text) {

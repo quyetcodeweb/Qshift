@@ -13,7 +13,6 @@ import rolesRoutes from "./routes/roles.routes.js";
 import attendanceRoutes from "./routes/attendance.routes.js";
 import payrollRoutes from "./routes/payroll.routes.js";
 import shiftSwapRoutes from "./routes/shiftSwap.routes.js";
-import aiRoutes from "./routes/ai.routes.js";
 import pool from "./config/db.js";
 import { verifyAdmin, verifyToken } from "./middlewares/auth.middleware.js";
 
@@ -75,6 +74,10 @@ app.use("/api/roles", rolesRoutes);
 app.use("/api/attendance", attendanceRoutes);
 app.use("/api/payroll", payrollRoutes);
 app.use("/api/shift-swaps", shiftSwapRoutes);
-app.use("/api/ai", aiRoutes);
+// Failure to initialize an optional assistant must not block login or other APIs.
+app.use("/api/ai", async (req, res, next) => {
+  const { default: aiRoutes } = await import("./routes/ai.routes.js");
+  return aiRoutes(req, res, next);
+});
 
 export default app;
