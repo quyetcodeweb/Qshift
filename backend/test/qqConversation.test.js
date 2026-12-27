@@ -15,6 +15,28 @@ const turn = (question, answer, conversation = true) => [
   { role: "assistant", content: answer, conversation },
 ];
 
+test("QQ answers standalone greetings locally without swallowing longer questions", async t => {
+  const query = t.mock.method(database, "query", () => { throw new Error("Unexpected query"); });
+  const generate = t.mock.fn(async () => ({ answer: "Generated" }));
+  for (const message of ["ê", "Ê!", "ê QQ ơi", "QQ ơiii", "alo", "xin chào"]) {
+    const result = await answerConversation({ message, memoryUserId: 123 }, generate);
+    assert.match(result.answer, /nghe nè|Chào bạn/);
+    assert.equal(result.conversation, true);
+  }
+  for (const role of ["ADMIN", "EMPLOYEE"]) {
+    const input = { message: "ê", user: { ...user, role }, memoryUserId: 123 };
+    assert.equal(await tryQQReference(input), null);
+    const result = await (role === "ADMIN" ? answerManagerChat : answerEmployeeChat)(input);
+    assert.match(result.answer, /nghe nè/);
+  }
+  assert.equal(query.mock.callCount(), 0);
+  assert.equal(generate.mock.callCount(), 0);
+  const calendar = await answerManagerChat({ message: "ê mai ngày mấy?" });
+  assert.equal(calendar.schedule_context.calendar, true);
+  const chat = await answerConversation({ message: "Ê, kể chuyện đi" }, generate);
+  assert.equal(chat.answer, "Generated");
+});
+
 test("QQ answers the screenshot and follow-up without reading employee or manager data", async t => {
   const query = t.mock.method(database, "query", () => { throw new Error("Unexpected query"); });
   const message = "tui có đẹp k";

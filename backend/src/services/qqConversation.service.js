@@ -24,9 +24,21 @@ const system = [
 
 const words = text => fold(text).replace(/[^a-z0-9]+/g, " ").trim();
 
+// Only match an entire greeting. "Ê mai ngày mấy?" still needs the calendar.
+function greeting(text) {
+  if (/^(?:e+ |hey |chao |hi )?(?:e+|alo+|qq|ban oi)(?: qq| ban| oi+| a+| e+)*$/.test(text)) {
+    return "Ơi, QQ nghe nè! 🐧";
+  }
+  if (/^(?:e |qq )?(?:xin chao|chao|hi+|hello+|hey|he lo)(?: qq| ban| nhe| nha| oi+)*$/.test(text)) {
+    return "Chào bạn! Hôm nay bạn thế nào? 🐧";
+  }
+  return "";
+}
+
 // Telling QQ about a hard shift or asking it to draft a message isn't a data lookup.
 export function isConversationRequest(message) {
   const text = words(message);
+  if (greeting(text)) return true;
   if (/\b(ke (mot )?(cau )?chuyen|tam su|dong vien|an ui|tro chuyen|noi chuyen|lam tho|viet tho|viet giup|soan giup|soan tin|viet tin nhan|viet email)\b/.test(text)) return true;
   if (/^(?:ban |qq )?(?:co )?ranh (?:khong|ko|k|hong)\b/.test(text)) return true;
   return /\b(met qua|met moi|hoi met|buon qua|ap luc|chan qua|vui qua|cang thang|stress)\b/.test(text) &&
@@ -74,9 +86,6 @@ function localReply(message, history) {
   if (appearance.test(text) && /\b(tui|minh|toi|to|em|tao|t|mk|mik)\b/.test(text)) {
     return "Mình chưa nhìn thấy bạn, nhưng cách bạn hỏi thì dễ thương lắm đó 🐧";
   }
-  if (/^(e |xin |qq )?(chao|hi|hello|alo|hey|qq oi|he lo)( qq| ban| nhe| nha| oi)*$/.test(text)) {
-    return "Mình đây 🐧 Hôm nay bạn thế nào?";
-  }
   if (/^(cam on|thanks|thank you|cam on ban|thank|tks)\b/.test(text)) return "Có gì đâu, mình vui vì giúp được bạn 😊";
   if (/^(ban|qq|may) la ai\b/.test(text)) return "Mình là QQ, bạn chim cánh cụt AI của Qshift. Bạn cứ nói chuyện với mình như nhắn tin cho một người bạn nhé!";
   if (/\b(buon qua|met qua|minh buon|tui buon|toi buon|ap luc|chan qua|co don)\b/.test(text)) {
@@ -85,10 +94,12 @@ function localReply(message, history) {
   if (/\b(chuyen cuoi|chuyen vui|ke chuyen hai)\b/.test(text)) {
     return "Đố bạn tại sao QQ hay mang khăn quàng khi dùng máy tính? Vì lần nào mở máy cũng thấy Windows đang mở! 🐧";
   }
-  return "Mình đang mất kết nối với AI nên chưa trả lời được câu này. Bạn thử lại sau một chút nhé.";
+  return "Mình chưa trả lời được câu này. Bạn thử lại sau một chút nhé.";
 }
 
 export async function answerConversation({ message, history, now, memoryUserId }, generate = callAI) {
+  const hello = greeting(words(message));
+  if (hello) return { answer: hello, conversation: true, data_sources: [] };
   const recent = chatHistory(history, true);
   const memories = memoryUserId ? await listMemories(memoryUserId) : [];
   const fallback = { answer: localReply(message, recent) };
