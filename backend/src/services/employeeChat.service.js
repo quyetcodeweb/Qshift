@@ -312,7 +312,7 @@ function buildEmployeeChatAnswer(message, context) {
   };
 }
 
-export async function answerEmployeeChat({ message, user, history, scheduleContext }) {
+export async function answerEmployeeChat({ message, user, history, scheduleContext, memoryUserId }) {
   if (user?.role !== "EMPLOYEE") {
     throw employeeChatError("Chỉ nhân viên mới có thể dùng trợ lý cá nhân.", 403);
   }
@@ -333,7 +333,7 @@ export async function answerEmployeeChat({ message, user, history, scheduleConte
     /^(?:(?:con|the|vay) )*(?:hom nay|mai|ngay mai|ngay kia|ngay mot|thu \w+|chu nhat|\d{1,2} \d{1,2}(?: \d{4})?)(?: thi sao)?$/.test(text);
   if (isConversationRequest(message) || (!followup && !isWorkQuestion(message) &&
       !/\b(ranh (tat ca|ca|moi|cac|buoi|thu|cuoi)|dang lam ca|dang lam khong)\b/.test(text))) {
-    return answerConversation({ message, history, now });
+    return answerConversation({ message, history, now, memoryUserId });
   }
   const context = await getEmployeeChatContext(user);
   // "Mai" in an employee's own schedule refers to tomorrow, not a colleague named Mai.

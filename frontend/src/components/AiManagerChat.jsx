@@ -1,7 +1,7 @@
 import { AnimatePresence, motion as Motion, useReducedMotion } from "motion/react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
-  ArrowPathIcon, ArrowUpRightIcon, CalendarDaysIcon, ChartBarIcon,
+  ArrowPathIcon, BookOpenIcon, ArrowUpRightIcon, CalendarDaysIcon, ChartBarIcon,
   ChatBubbleLeftRightIcon, ChevronDownIcon, ClockIcon, UserGroupIcon, XMarkIcon,
 } from "@heroicons/react/24/outline";
 import { useNavigate } from "react-router-dom";
@@ -9,6 +9,7 @@ import api from "../services/api";
 import { getRole } from "../utils/auth";
 import { QQ, QQAnswer, QQSendIcon, QQThinking } from "./QQ";
 import "./qqChat.css";
+import QQLibrary from "./QQLibrary";
 import { LAUNCHER_SIZE, useQQDrag } from "./useQQDrag";
 
 const QUICK_PROMPTS = {
@@ -98,7 +99,9 @@ function Message({ item, animate, busy, onAction }) {
         {!!item.dataSources?.length && (
           <div className="qq-sources">
             <p>Đã kiểm tra</p>
-            {item.dataSources.map(source => <span key={source.key || source.label}>{source.label}</span>)}
+            {item.dataSources.map(source => source.excerpt
+              ? <details key={source.key}><summary>{source.label}</summary><blockquote>{source.excerpt}</blockquote></details>
+              : <span key={source.key || source.label}>{source.label}</span>)}
           </div>
         )}
         {item.followups?.map((line, i) => <p className="qq-hint" key={i}>{line}</p>)}
@@ -132,6 +135,7 @@ export default function AiManagerChat() {
   const role = getRole();
   const isAdmin = role === "ADMIN";
   const isEmployee = role === "EMPLOYEE";
+  const [library, setLibrary] = useState(false);
   const [open, setOpen] = useState(false);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
@@ -141,15 +145,15 @@ export default function AiManagerChat() {
   const { dragging, launcherProps } = useQQDrag(open, reduced);
 
   useEffect(() => {
-    if (open && window.matchMedia("(pointer: fine)").matches) inputRef.current?.focus({ preventScroll: true });
-  }, [open]);
+    if (open && !library && window.matchMedia("(pointer: fine)").matches) inputRef.current?.focus({ preventScroll: true });
+  }, [open, library]);
 
   useLayoutEffect(() => {
     const field = inputRef.current;
     if (!field) return;
     field.style.height = "auto";
     field.style.height = field.scrollHeight + "px";
-  }, [message, open]);
+  }, [message, open, library]);
 
   useLayoutEffect(() => {
     const thread = threadRef.current;
@@ -163,7 +167,7 @@ export default function AiManagerChat() {
     const latest = thread.querySelector(".qq-log > :last-child");
     const target = busy || !latest ? thread.scrollHeight : latest.offsetTop - 12;
     thread.scrollTo({ top: target, behavior: reduced || items.length <= firstAnimated ? "instant" : "smooth" });
-  }, [open, items, busy, firstAnimated, reduced]);
+  }, [open, items, busy, firstAnimated, reduced, library]);
 
   if (!isAdmin && !isEmployee) return null;
 
@@ -191,7 +195,9 @@ export default function AiManagerChat() {
         {
           message: text,
           schedule_context: context,
-          history: items.slice(-8).map(({ role, content, conversation }) => ({ role, content, conversation })),
+          history: items.slice(-8).map((item, index, recent) =>
+            item.private || recent[index + 1]?.private ? { role: item.role, content: "", private: true }
+              : { role: item.role, content: item.content, conversation: item.conversation }),
         },
         { headers: authHeaders() },
       );
@@ -205,6 +211,7 @@ export default function AiManagerChat() {
           followups: data.followups || [],
           actions: data.actions || [],
           conversation: data.conversation === true,
+          private: data.private === true,
           scheduleContext: data.schedule_context,
           dataSources: data.data_sources || [],
         },
@@ -281,6 +288,7 @@ export default function AiManagerChat() {
               type: "spring", stiffness: 375, damping: 29, opacity: { duration: .15 },
             }}
             exit={{ ...hidden, transition: { duration: reduced ? 0 : .18 } }}>
+            {library ? <QQLibrary admin={isAdmin} back={() => { setLibrary(false); focusComposer(); }}/> : <>
             <header className="qq-topbar qq-assist-header">
               <QQ mood={mood} size={44} />
               <div className="min-w-0 flex-1">
@@ -293,6 +301,10 @@ export default function AiManagerChat() {
                   <CalendarDaysIcon />
                 </button>
               )}
+              <button type="button" onClick={() => setLibrary(true)} disabled={busy}
+                aria-label={isAdmin ? "Tài liệu và bộ nhớ của QQ" : "Bộ nhớ của QQ"} title="Thư viện QQ">
+                <BookOpenIcon />
+              </button>
               <button type="button" onClick={resetConversation} disabled={busy || (welcome && !message)}
                 aria-label="Tạo cuộc trò chuyện mới" title="Tạo cuộc trò chuyện mới">
                 <ArrowPathIcon />
@@ -343,6 +355,7 @@ export default function AiManagerChat() {
               </form>
               <p>Enter để gửi · Shift + Enter để xuống dòng</p>
             </footer>
+            </>}
           </Motion.section>
         )}
       </AnimatePresence>

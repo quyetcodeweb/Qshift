@@ -58,7 +58,7 @@ test("Qshift API with an isolated PostgreSQL schema", async t => {
   await client.query("UPDATE market_policy SET require_review=true");
   await applySchema(client);
   assert.deepEqual((await client.query("SELECT version FROM qshift_migrations ORDER BY version"))
-    .rows.map((row) => row.version), [1, 2, 3, 4]);
+    .rows.map((row) => row.version), [1, 2, 3, 4, 5]);
 
   // All requests use the outer transaction, including API transactions via savepoints.
   const commands = { BEGIN: "SAVEPOINT api", COMMIT: "RELEASE SAVEPOINT api", ROLLBACK: "ROLLBACK TO SAVEPOINT api" };
@@ -114,6 +114,42 @@ test("Qshift API with an isolated PostgreSQL schema", async t => {
   const b = await employee("0900000002");
   const alice = await login(a.username, a.rawPassword);
   const bob = await login(b.username, b.rawPassword);
+  await t.test("QQ retrieves authorized passages and isolates personal memories", async () => {
+    const docs = "/ai/library/documents";
+    const memory = "/ai/library/memories";
+    const ask = (message, token = alice) => api("/ai/employee-chat", "POST", { message }, token);
+    const input = { title: "Quy định đồng phục", body: "Đồng phục màu xanh ngọc." };
+    await api(docs, "POST", input, alice, 403);
+    const doc = await api(docs, "POST", input);
+    assert.equal(doc.audience, "ADMIN");
+    const detail = docs + "/" + doc.id;
+    assert.equal((await api(detail)).body, input.body);
+    await api(detail, "GET", undefined, alice, 403);
+    await api(detail, "DELETE", undefined, alice, 403);
+    const question = "Quy định đồng phục màu gì?";
+    assert.doesNotMatch(JSON.stringify(await ask(question)), /xanh ngọc/);
+    const managerReference = await api("/ai/manager-chat", "POST", { message: question });
+    assert.equal(managerReference.data_sources[0].excerpt, input.body);
+    await api(detail, "PUT", { ...input, audience: "ALL", body: "Đồng phục màu đỏ." });
+    const answer = await ask(question);
+    assert.match(answer.answer, /màu đỏ/);
+    assert.equal(answer.data_sources[0].label, input.title);
+    await api(detail, "DELETE");
+    assert.doesNotMatch(JSON.stringify(await ask(question)), /màu đỏ/);
+    assert.match((await ask("Cài Qshift lên màn hình chính kiểu gì?")).answer, /Safari/);
+    assert.match((await ask("Bận cả ngày và để trống có giống nhau không?")).answer, /7 ngày/);
+    await ask("Ghi nhớ: Mình thích màu tím.");
+    const [personalMemory] = await api(memory, "GET", undefined, alice);
+    assert.equal(personalMemory.content, "Mình thích màu tím.");
+    assert.deepEqual(await api(memory, "GET", undefined, bob), []);
+    await api(memory + "/" + personalMemory.id, "DELETE", undefined, bob, 404);
+    assert.deepEqual((await ask("QQ nhớ gì về mình?")).highlights, [personalMemory.content]);
+    await api(memory + "/" + personalMemory.id, "DELETE", undefined, alice);
+    assert.deepEqual((await ask("QQ nhớ gì về mình?")).highlights, []);
+    await api(memory, "POST", { content: "x".repeat(241) }, alice, 400);
+    await api(memory, "POST", { content: "Gọi mình là An", user_id: a.user_id }, bob);
+    assert.deepEqual(await api(memory, "GET", undefined, alice), []);
+  });
   assert.equal((await api("/users")).length, 3);
   assert.equal((await api("/employees"))[0].hourly_rate, "25000.00");
   assert.equal((await api("/employees/me","GET",undefined,alice)).birth_date, "2000-01-01");

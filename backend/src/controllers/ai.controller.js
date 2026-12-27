@@ -1,3 +1,4 @@
+import { tryQQReference } from "../services/qqKnowledge.service.js";
 import {
   answerEmployeeChat,
   answerManagerChat,
@@ -27,43 +28,32 @@ export async function scheduleInputController(req, res) {
   }
 }
 
-export async function managerChatController(req, res) {
-  try {
+function chatController(respond) {
+  return async (req, res) => {
     const message = String(req.body?.message || "").trim();
     if (!message || message.length > 4000) {
       return res.status(400).json({ message: "Tin nhắn cần có từ 1 đến 4.000 ký tự." });
     }
-
-    const result = await answerManagerChat({
+    const input = {
       message,
       scheduleContext: req.body?.schedule_context,
       history: Array.isArray(req.body?.history) ? req.body.history.slice(-8) : [],
       month: req.body?.month || "all",
       year: req.body?.year || "all",
       user: req.user,
-    });
-    res.json(result);
-  } catch (error) {
-    console.error("[ai.managerChat]", error);
-    res.status(500).json({ message: error.message });
-  }
-}
-
-export async function employeeChatController(req, res) {
-  try {
-    const message = String(req.body?.message || "").trim();
-    if (!message || message.length > 4000) {
-      return res.status(400).json({ message: "Tin nhắn cần có từ 1 đến 4.000 ký tự." });
+      memoryUserId: req.user.user_id,
+    };
+    try {
+      res.set("Cache-Control", "no-store");
+      const reference = await tryQQReference(input);
+      res.json(reference || await respond(input));
+    } catch (error) {
+      if (error.statusCode) return res.status(error.statusCode).json({ message: error.message });
+      console.error("[ai.chat]", error.code);
+      res.status(500).json({ message: "QQ chưa trả lời được lúc này. Bạn thử lại nhé." });
     }
-
-    const result = await answerEmployeeChat({
-      message, user: req.user,
-      history: Array.isArray(req.body?.history) ? req.body.history.slice(-8) : [],
-      scheduleContext: req.body?.schedule_context,
-    });
-    res.json(result);
-  } catch (error) {
-    console.error("[ai.employeeChat]", error);
-    res.status(error.statusCode || 500).json({ message: error.message });
-  }
+  };
 }
+
+export const managerChatController = chatController(answerManagerChat);
+export const employeeChatController = chatController(answerEmployeeChat);

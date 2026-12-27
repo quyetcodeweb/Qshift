@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 
 process.env.DATABASE_URL = "postgresql://localhost/qshift_test";
 const { answerConversation, chatHistory, isWorkQuestion } = await import("../src/services/qqConversation.service.js");
+const { rankPassages, referenceAnswer, tryQQReference } = await import("../src/services/qqKnowledge.service.js");
 const { answerEmployeeChat, answerManagerChat } = await import("../src/services/ai.service.js");
 const { default: database } = await import("../src/config/db.js");
 process.env.GEMINI_API_KEY = "";
@@ -82,4 +83,51 @@ test("missing, malformed or failed AI replies still give a usable response", asy
     const result = await answerConversation({ message: "Hôm nay mình buồn quá" }, generate);
     assert.match(result.answer, /Mình nghe/);
   }
+});
+
+test("QQ uses built-in instructions only for permitted roles and keeps live actions separate", async () => {
+  const question = "Chế độ xếp lịch cân bằng hoạt động như thế nào?";
+  assert.match(rankPassages(question, "ADMIN")[0].text, /ít ca trong tháng/);
+  assert.ok(rankPassages(question, "EMPLOYEE").every(row => row.role !== "ADMIN"));
+  assert.match(rankPassages("cai qshift len man hinh chinh", "EMPLOYEE")[0].text, /Safari/);
+  assert.deepEqual(rankPassages("Đồng phục màu gì?", "ADMIN"), []);
+  assert.deepEqual(rankPassages("Chính sách nghỉ phép", "EMPLOYEE", [], true), []);
+  for (const message of ["Hôm nay tôi làm ca nào?", "Mình xin trễ 15 phút", "Ai đã đăng ký nhưng chưa được xếp ca ngày mai?", "Đổi ca"]) {
+    assert.equal(await tryQQReference({ message, user }), null);
+  }
+});
+
+test("retrieval bounds the model input and cites only server-selected excerpts", async () => {
+  const body = "## Cất đồng phục\nCất đồng phục vào tủ số 4.\n## Trợ cấp\nThông tin khác.";
+  const matches = rankPassages("cất đồng phục ở đâu", "EMPLOYEE", [{ id: 1, title: "Sổ tay", body }]);
+  assert.equal(matches.length, 1);
+  const result = await referenceAnswer("cất đồng phục ở đâu", matches, async ({ user: prompt }) => {
+    assert.doesNotMatch(prompt, /Trợ cấp|Thông tin khác/);
+    assert.match(prompt, /tủ số 4/);
+    return { answer: "Tủ 4", data_sources: ["made up"], actions: [{ path: "/payroll" }] };
+  });
+  assert.equal(result.data_sources[0].excerpt, "Cất đồng phục vào tủ số 4.");
+  assert.equal(result.actions, undefined);
+  assert.equal(result.private, true);
+  const doc = { id: 2, title: "Tủ đồng phục", body: "Tủ đồng phục. ".repeat(500) };
+  const chunks = rankPassages("Tủ đồng phục", "EMPLOYEE", [doc]);
+  assert.equal(chunks.length, 3);
+  assert.ok(chunks.every(item => item.text.length <= 900));
+});
+
+test("saved preferences reach a new conversation without private turns or user IDs", async t => {
+  t.mock.method(database, "query", async (sql, params) => {
+    assert.match(sql, /WHERE user_id=\$1/);
+    assert.deepEqual(params, [123]);
+    return { rows: [{ id: 40, content: "Gọi mình là An" }] };
+  });
+  const history = turn("Quy định bên mình?", "Tài liệu nội bộ", false);
+  history[1].private = true;
+  assert.deepEqual(chatHistory(history, false), []);
+  const result = await answerConversation({ message: "Tên mình là gì?", memoryUserId: 123, history: [] }, async options => {
+    const payload = JSON.parse(options.user);
+    assert.deepEqual(payload, { message: "Tên mình là gì?", recent_chat: [], preferences: ["Gọi mình là An"] });
+    return { answer: "An" };
+  });
+  assert.equal(result.answer, "An");
 });

@@ -72,7 +72,7 @@ function hideProviderDetails(payload = {}) {
 }
 
 export async function answerManagerChat({
-  message,
+  message, memoryUserId,
   scheduleContext,
   history = [],
   month,
@@ -80,7 +80,7 @@ export async function answerManagerChat({
   user,
 }) {
   const now = vietnamDateTimeParts();
-  if (isConversationRequest(message)) return answerConversation({ message, history, now });
+  if (isConversationRequest(message)) return answerConversation({ message, history, now, memoryUserId });
   const text = fold(message).replace(/[^a-z0-9]+/g, " ").trim();
   const workHistory = chatHistory(history, false);
   const operationalQuestion = isWorkQuestion(message) ||
@@ -90,7 +90,7 @@ export async function answerManagerChat({
     message, today: now.date, time: now.time, previous: scheduleContext,
   });
   if (scheduleAnswer) return scheduleAnswer;
-  if (!operationalQuestion) return answerConversation({ message, history, now });
+  if (!operationalQuestion) return answerConversation({ message, history, now, memoryUserId });
   const context = await getScheduleContext({
     month: month && month !== "all" ? month : Number(now.date.slice(5, 7)),
     year: year && year !== "all" ? year : Number(now.date.slice(0, 4)),

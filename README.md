@@ -45,7 +45,35 @@ Khi trò chuyện thông thường, QQ gửi tin nhắn, giờ Việt Nam và ph
 liên quan trong tối đa 4 lượt hỏi đáp gần nhất đến dịch vụ AI. Luồng này bỏ qua
 các lượt tra cứu nghiệp vụ. Qshift giữ hội thoại trong bộ nhớ của trang.
 Chọn **Tạo cuộc trò chuyện mới** để xóa ngữ cảnh trên giao diện. Khi dịch vụ AI
-không khả dụng, QQ vẫn trả lời được một số câu đơn giản và tra cứu lịch cá nhân.
+không khả dụng, QQ vẫn trả lời được một số câu đơn giản, trích dẫn tài liệu và tra cứu lịch cá nhân.
+
+### Thư viện và bộ nhớ của QQ
+
+Mở biểu tượng quyển sách trên cửa sổ QQ.
+
+- **Tài liệu** dành cho quản trị viên. Nhập văn bản hoặc đọc PDF có chữ, Word
+  `.docx`, Markdown, TXT trên thiết bị. Giới hạn 8 MB, 150 trang PDF và 60.000
+  ký tự mỗi tài liệu. Kiểm tra nội dung trước khi lưu, nhất là bảng biểu. Chỉ
+  văn bản được lưu vào PostgreSQL. Mặc định tài liệu chỉ dành cho quản trị viên.
+  Chọn phạm vi toàn bộ nhân viên để chia sẻ. Xóa tài liệu ngừng các lượt tra cứu
+  mới, không thu hồi được câu trả lời đã hiển thị.
+- **Bộ nhớ** thuộc từng tài khoản. Thêm trong giao diện hoặc nhắn “Ghi nhớ: Gọi
+  mình là An”. QQ gửi các mục đã lưu cho AI khi trò chuyện thông thường. Có thể
+  lưu 20 mục, mỗi mục tối đa 240 ký tự. Nhấn thùng rác để xóa từng mục. Tạo cuộc
+  trò chuyện mới nếu muốn bỏ cả tin nhắn cũ đang trên trang. Không lưu bí mật.
+
+QQ tra cứu các hướng dẫn trong `backend/knowledge` và tài liệu mà tài khoản
+được phép đọc. PostgreSQL lọc tài liệu theo từ khóa tiếng Việt không dấu. QQ
+xếp hạng các đoạn theo tiêu đề, từ và cụm từ khớp, gửi tối đa 3 trích đoạn liên
+quan cho AI. Mở nguồn dưới câu trả lời để đọc nguyên văn. Đặt tiêu đề cụ thể
+và dùng `##` để tách nội dung dài thành từng chủ đề.
+
+Các tệp Markdown đi kèm được đọc khi khởi động backend. `personality.md` và
+`conversation-examples.md` định hình hội thoại. `company-policy.md` dành cho chính
+sách chung đã được duyệt. Sau khi sửa tệp, khởi động lại hoặc triển khai lại.
+Các thay đổi trong Thư viện có hiệu lực ngay khi lưu. Khi nâng cấp máy chủ, chạy
+migration 005 bằng quy trình khởi tạo cơ sở dữ liệu của dự án trước khi dùng
+API trên Vercel. Máy chủ Node tự chạy migration khi khởi động.
 
 ## Kiểm thử
 
