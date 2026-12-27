@@ -1,3 +1,4 @@
+import { notify } from "../services/push.service.js";
 import database from "../config/db.js";
 import { sendUserEmail } from "../services/emailNotification.service.js";
 
@@ -346,7 +347,7 @@ async function notifyAdmins({ type, message, refId = null, dedupe = false }) {
 
 async function notifyUser(userId, type, message, refId = null) {
   if (!userId) return;
-  await database.query(
+  await notify(
     `INSERT INTO notifications (user_id, message, type, ref_id)
      VALUES ($1, $2, $3, $4)`,
     [userId, message, type, refId]

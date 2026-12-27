@@ -1,4 +1,5 @@
-import { runPush } from "../src/services/push.service.js";
+import webpush from "web-push";
+import { runPush, notify } from "../src/services/push.service.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import bcrypt from "bcrypt";
@@ -58,7 +59,7 @@ test("Qshift API with an isolated PostgreSQL schema", async t => {
   await client.query("UPDATE market_policy SET require_review=true");
   await applySchema(client);
   assert.deepEqual((await client.query("SELECT version FROM qshift_migrations ORDER BY version"))
-    .rows.map((row) => row.version), [1, 2, 3, 4, 5]);
+    .rows.map((row) => row.version), [1, 2, 3, 4, 5, 6]);
 
   // All requests use the outer transaction, including API transactions via savepoints.
   const commands = { BEGIN: "SAVEPOINT api", COMMIT: "RELEASE SAVEPOINT api", ROLLBACK: "ROLLBACK TO SAVEPOINT api" };
@@ -189,6 +190,84 @@ test("Qshift API with an isolated PostgreSQL schema", async t => {
   const [year, month] = work_date.split("-").map(Number);
   const period = {month,year};
   const shift = {employee_id:a.employee_id, shift_id, work_date, role_id};
+  await query("SAVEPOINT push_settings");
+  const settings = "/notifications/push-policy";
+  await api(settings, "GET", undefined, alice, 403);
+  await api(settings, "PATCH", { attendance: false }, alice, 403);
+  for (const input of [{}, { attendance: "false" }, { unknown: false }, []]) {
+    await api(settings, "PATCH", input, admin, 400);
+  }
+  assert.equal((await api(settings)).attendance, true);
+  const policy = await api(settings, "PATCH", { attendance: false });
+  assert.equal(policy.attendance, false);
+  assert.equal(policy.reminder, true);
+  assert.equal((await api(settings)).availability, true);
+  const events = [];
+  let fail = false;
+  const delivery = t.mock.method(webpush, "sendNotification", async (device, payload) => {
+    if (fail) throw Object.assign(new Error("Network"), { statusCode: 503 });
+    events.push({ endpoint: device.endpoint, ...JSON.parse(payload) });
+  });
+  const env = ["VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY", "VAPID_SUBJECT"];
+  const previous = env.map(key => process.env[key]);
+  for (const key of env) process.env[key] = "test";
+  await query(`INSERT INTO push_devices(user_id,endpoint,keys,minutes)
+    SELECT user_id,'test-'||employee_id,'{}',30 FROM employees`);
+  const sendRequest = () => api("/notifications/send", "POST", { ...period, employee_id: a.employee_id });
+  await sendRequest();
+  assert.equal(events.length, 1);
+  assert.equal(events[0].endpoint, "test-" + a.employee_id);
+  assert.match(events[0].title, /nhập lịch rảnh/);
+  assert.ok(events[0].body.includes(month + "/" + year));
+  assert.equal(events[0].path, "/availabilityPage?month=" + month + "&year=" + year);
+  await sendRequest();
+  await runPush();
+  assert.equal(events.length, 1);
+  const [{ id: requestId }] = (await query("SELECT id FROM availability_requests")).rows;
+  const remind = () => api("/availability/requests/" + requestId + "/remind", "POST", {});
+  await remind();
+  assert.equal(events.length, 2);
+  assert.match(events[1].title, /Nhắc/);
+  fail = true;
+  await remind();
+  fail = false;
+  await runPush();
+  await runPush();
+  assert.equal(events.length, 3);
+  await api(settings, "PATCH", { availability: false });
+  await remind();
+  await runPush();
+  assert.equal(events.length, 3);
+  assert.equal((await query("SELECT count(*) AS n FROM notifications WHERE type='AVAILABILITY_FILL_REMINDER'")).rows[0].n, 3);
+  // The test uses one outer transaction with a fixed now(). Move the muted event before re-enabling.
+  await query("UPDATE notifications SET created_at=now()-interval '1 minute' WHERE notification_id=(SELECT max(notification_id) FROM notifications)");
+  await query("UPDATE push_devices SET subscribed_at=now()-interval '1 day'");
+  await api(settings, "PATCH", { availability: true });
+  await runPush();
+  assert.equal(events.length, 3);
+  await notify("INSERT INTO notifications(user_id,type,message) SELECT user_id,'ATTENDANCE_LATE_REJECTED','test' FROM employees WHERE employee_id=$1", [a.employee_id]);
+  await runPush();
+  assert.equal(events.length, 3);
+  await notify("INSERT INTO notifications(user_id,type,message) SELECT user_id,'PAYROLL_ADJUSTMENT','123456' FROM employees WHERE employee_id=$1", [a.employee_id]);
+  assert.equal(events.at(-1).path, "/payroll");
+  assert.ok(!events.at(-1).body.includes("123456"));
+  const post = await api("/schedules", "POST", { ...shift, status: "DRAFT" });
+  assert.equal(events.length, 4);
+  await api("/schedules/" + post.schedule_id, "PUT", shift);
+  assert.equal(events.at(-1).path, "/shifts?date=" + work_date);
+  await api("/schedules/" + post.schedule_id, "DELETE");
+  assert.equal(events.length, 6);
+  await api("/schedules/publish", "POST", { ...period, shifts: [shift] });
+  assert.equal(events.length, 8);
+  assert.equal(events.at(-1).path, "/shifts?date=" + work_date.slice(0, 8) + "01");
+  await runPush();
+  assert.equal(events.length, 8);
+  delivery.mock.restore();
+  env.forEach((key, i) => {
+    if (previous[i] === undefined) delete process.env[key];
+    else process.env[key] = previous[i];
+  });
+  await query("ROLLBACK TO SAVEPOINT push_settings");
   await query("SAVEPOINT no_mailbox");
   await query("UPDATE employees SET email='  ' WHERE employee_id=$1", [b.employee_id]);
   const before = recipients.length;
@@ -339,9 +418,22 @@ test("Qshift API with an isolated PostgreSQL schema", async t => {
     VALUES($1,$2,((now() AT TIME ZONE 'Asia/Ho_Chi_Minh')+interval '20 minutes')::date,'PUBLISHED')`,[a.employee_id,reminderId]);
   const pushed = [];
   const mockDelivery = (_,body) => pushed.push(body);
+  await api(settings, "PATCH", { reminder: false });
+  await runPush(mockDelivery);
+  assert.equal(pushed.some(msg => msg.includes("Ca sắp tới")), false);
+  await api(settings, "PATCH", { reminder: true, attendance: false });
   await runPush(mockDelivery);
   await runPush(mockDelivery);
   assert.equal(pushed.filter(msg => msg.includes("Ca sắp tới")).length,1);
+  await query(`UPDATE shifts SET start_time=((now() AT TIME ZONE 'Asia/Ho_Chi_Minh')-interval '10 minutes')::time
+    WHERE shift_id=$1`, [reminderId]);
+  await query(`UPDATE schedules SET work_date=((now() AT TIME ZONE 'Asia/Ho_Chi_Minh')-interval '10 minutes')::date
+    WHERE shift_id=$1`, [reminderId]);
+  await runPush(mockDelivery);
+  assert.equal(pushed.some(msg => msg.includes("chấm vào")),false);
+  await api(settings, "PATCH", { attendance: true });
+  await runPush(mockDelivery);
+  assert.equal(pushed.filter(msg => msg.includes("chấm vào")).length,1);
   await query("ROLLBACK TO SAVEPOINT reminders");
   const home = await api("/personal/today","GET",undefined,alice);
   assert.equal(home.shifts.length,1);

@@ -7,6 +7,7 @@ const migrations = [
   new URL("../../migrations/003_employee_tools.sql", import.meta.url),
   new URL("../../migrations/004_market_policy.sql", import.meta.url),
   new URL("../../migrations/005_qq_library.sql", import.meta.url),
+  new URL("../../migrations/006_push_policy.sql", import.meta.url),
 ];
 
 export async function applySchema(client) {

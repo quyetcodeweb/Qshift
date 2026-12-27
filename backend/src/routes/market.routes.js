@@ -1,3 +1,4 @@
+import { pushNotifications } from "../services/push.service.js";
 import express from "express";
 import db from "../config/db.js";
 import { verifyAdmin, verifyEmployee, verifyToken } from "../middlewares/auth.middleware.js";
@@ -76,7 +77,14 @@ router.post("/:id/:action", async (req, res) => {
   const { id, action } = req.params;
   const admin = req.user.role === "ADMIN";
   if (!(admin ? ["approve","reject"] : ["claim","cancel","withdraw"]).includes(action)) return res.sendStatus(403);
+  const notifications = [];
   const result = await inTransaction(async client => {
+    async function notify(ids, row, text) {
+      const { rows } = await client.query(`INSERT INTO notifications(user_id,type,message) SELECT user_id,'SHIFT_MARKET',$2
+        FROM employees WHERE employee_id=ANY($1::int[]) RETURNING notification_id`,
+      [ids, text + " · " + row.shift_name + " · " + row.work_date]);
+      notifications.push(...rows);
+    }
     const actor = admin ? null : await employee(client, req.user.user_id);
     const { rows: [row] } = await client.query(`SELECT o.*, sh.shift_name, (${available}) AS available
       FROM schedules s JOIN shift_offers o USING(schedule_id) JOIN shifts sh ON sh.shift_id=s.shift_id
@@ -84,12 +92,12 @@ router.post("/:id/:action", async (req, res) => {
     if (!row) throw invalidAssignment("Tin nhường ca đã đóng.");
     if (action === "cancel" && actor === row.owner_id) {
       await client.query("DELETE FROM shift_offers WHERE offer_id=$1", [id]);
-      if (row.claimant_id) await notify(client, [row.claimant_id], row, "Đã hủy nhường ca");
+      if (row.claimant_id) await notify([row.claimant_id], row, "Đã hủy nhường ca");
       return "Đã hủy tin nhường ca.";
     }
     if ((action === "reject" || (action === "withdraw" && actor === row.claimant_id)) && row.claimant_id) {
       await client.query("UPDATE shift_offers SET claimant_id=NULL WHERE offer_id=$1", [id]);
-      await notify(client, [row.owner_id,row.claimant_id], row, action === "reject" ? "Quản lý từ chối chuyển ca" : "Đã rút đề nghị nhận ca");
+      await notify([row.owner_id,row.claimant_id], row, action === "reject" ? "Quản lý từ chối chuyển ca" : "Đã rút đề nghị nhận ca");
       return "Đã cập nhật đề nghị.";
     }
     const receiver = action === "approve" ? row.claimant_id : action === "claim" && !row.claimant_id ? actor : null;
@@ -102,17 +110,14 @@ router.post("/:id/:action", async (req, res) => {
       return "Đã gửi quản lý duyệt. Lịch hiện tại vẫn giữ nguyên.";
     }
     await client.query("UPDATE schedules SET employee_id=$1,updated_at=now() WHERE schedule_id=$2", [receiver,row.schedule_id]);
-    await notify(client, [row.owner_id], row, "Đã nhường ca");
-    await notify(client, [receiver], row, "Đã nhận ca");
+    await notify([row.owner_id], row, "Đã nhường ca");
+    await notify([receiver], row, "Đã nhận ca");
     return "Đã chuyển ca và cập nhật lịch.";
   });
+  await pushNotifications(notifications);
   res.json({ message: result });
 });
 
-function notify(client, ids, row, text) {
-  return client.query(`INSERT INTO notifications(user_id,type,message) SELECT user_id,'SHIFT_MARKET',$2
-    FROM employees WHERE employee_id=ANY($1::int[])`, [ids, text + " · " + row.shift_name + " · " + row.work_date]);
-}
 router.use((err, _req, res, _next) => {
   if (!err.statusCode) console.error("[market]", err.message);
   res.status(err.statusCode || 500).json({ message: err.statusCode ? err.message : "Không thể cập nhật chợ ca." });

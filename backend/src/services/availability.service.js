@@ -1,3 +1,4 @@
+import { notify } from "./push.service.js";
 import * as model from "../models/availability.model.js";
 import db from "../config/db.js";
 import { sendUserEmail } from "./emailNotification.service.js";
@@ -75,16 +76,17 @@ export const sendFillRequestToEmployees = async (month, year, employeeId = null)
   const { createdRequests, existingCount, totalEmployees } =
     await model.createFillRequests(month, year, employeeId);
 
+  if (createdRequests.length) {
+    await notify(
+      `INSERT INTO notifications (user_id, message, type, ref_id)
+       SELECT user_id, $1, 'AVAILABILITY_FILL_REQUEST', id FROM availability_requests
+       WHERE id=ANY($2::int[])`,
+      [`Hãy điền lịch rảnh vào tháng ${month}/${year}`, createdRequests.map(r => r.request_id)]
+    );
+  }
+
   const emailResults = await Promise.all(
     createdRequests.map(async (request) => {
-      await model.deleteNotificationsByType(request.request_id, ["AVAILABILITY_FILL_REQUEST"]);
-      await model.createNotification(
-        request.user_id,
-        `Hãy điền lịch rảnh vào tháng ${month}/${year}`,
-        "AVAILABILITY_FILL_REQUEST",
-        request.request_id
-      );
-
       try {
         const delivery = await sendUserEmail(request.user_id, "availability", {
           subject: `Qshift: yêu cầu đăng ký lịch rảnh tháng ${month}/${year}`,
@@ -291,7 +293,9 @@ export const approveRequest = async (id) => {
 
   await model.createNotification(
     r.user_id,
-    `Lịch tháng ${r.month}/${r.year} đã được chấp nhận`
+    `Lịch tháng ${r.month}/${r.year} đã được chấp nhận`,
+    "AVAILABILITY_APPROVED",
+    id
   );
 };
 

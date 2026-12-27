@@ -1,3 +1,4 @@
+import { notify } from "../services/push.service.js";
 import db from "../config/db.js";
 
 // ================= AVAILABILITY =================
@@ -268,7 +269,7 @@ export const createNotification = async (
     throw new Error("Missing ref_id for availability request");
   }
 
-  await db.query(
+  await notify(
     `INSERT INTO notifications (user_id, message, type, ref_id)
      VALUES ($1, $2, $3, $4)`,
     [user_id, message, type, ref_id]

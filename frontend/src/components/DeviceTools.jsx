@@ -1,4 +1,5 @@
 import { toggleTheme, useNightMode } from "../utils/theme";
+import { pushCategories } from "../utils/pushCategories";
 import { useEffect, useState } from "react";
 import { BellIcon, ChevronDownIcon, CalendarDaysIcon, DevicePhoneMobileIcon } from "@heroicons/react/24/outline";
 import api, { API_URL } from "../services/api";
@@ -25,6 +26,8 @@ export default function DeviceTools({ linked, cached }) {
   const [feed, setFeed] = useState("");
   const [active, setActive] = useState(linked);
   const [status, setStatus] = useState(null);
+  const muted = pushCategories.filter(([key]) => status?.policy?.[key] === false);
+  const reminder = status?.policy?.reminder !== false;
   const [minutes, setMinutes] = useState(30);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
@@ -101,7 +104,7 @@ export default function DeviceTools({ linked, cached }) {
   async function disable() {
     await api.delete("/personal/push", { data: { endpoint: status.sub.endpoint } });
     await status.sub.unsubscribe();
-    setStatus({ key: status.key });
+    setStatus({ key: status.key, policy: status.policy });
     return "Đã tắt thông báo trên thiết bị này.";
   }
   return <section id="device" className="today-panel divide-y divide-slate-100">
@@ -113,17 +116,20 @@ export default function DeviceTools({ linked, cached }) {
       <button className={control} aria-pressed={dark} onClick={toggleTheme}>{dark ? "Dùng giao diện sáng" : "Dùng giao diện tối"}</button>
       <p>{cached && ready ? "Đã lưu lịch cá nhân. Khi mất mạng, mở lại Qshift để xem bản chỉ đọc trong khi phiên còn hiệu lực." : "Chưa sẵn sàng ngoại tuyến. Mở lại bằng kết nối HTTPS và cho phép lưu dữ liệu."}</p>
     </DeviceSection>
-    <DeviceSection icon={BellIcon} title={status?.minutes ? "Nhắc trước ca " + status.minutes + " phút" : "Thông báo đẩy và nhắc ca"}>
+    <DeviceSection icon={BellIcon} title={status?.minutes ? (reminder ? "Nhắc trước ca " + status.minutes + " phút" : "Thông báo đẩy trên thiết bị") : "Thông báo đẩy và nhắc ca"}>
       {!supported || !ready ? <p>Dùng HTTPS và trình duyệt hỗ trợ thông báo. Trên iPhone, thêm Qshift vào màn hình chính từ Safari rồi mở bằng biểu tượng đã cài.</p>
         : !status ? <p>Đang kiểm tra thiết bị…</p>
         : <div className="space-y-2">
-          <p>Nhắc trước ca, khi quên chấm vào hoặc ra và khi có thông báo mới. Thời gian hiển thị theo giờ Việt Nam. Nhắc ca có thể đến trễ vài phút.</p>
+          <p>Nhận thông báo mới trên thiết bị này. {reminder && "Nhắc ca tính theo giờ Việt Nam và có thể đến trễ."}</p>
+          {muted.length > 0 && <p className="rounded-lg bg-amber-50 p-2 text-amber-800">
+            Quản lý đã tắt các nhóm sau trên mọi thiết bị. {muted.map(([, label]) => label).join(" · ")}
+          </p>}
           {!status.key ? <p>{status.error ? "Chưa kiểm tra được thiết bị." : "Máy chủ chưa cấu hình Web Push."}</p> :
             <div className="flex flex-wrap items-center gap-2">
-              <select aria-label="Nhắc trước ca" className="rounded-xl border border-slate-200 p-2" value={minutes} onChange={e => setMinutes(Number(e.target.value))}>
+              {reminder && <select aria-label="Nhắc trước ca" className="rounded-xl border border-slate-200 p-2" value={minutes} onChange={e => setMinutes(Number(e.target.value))}>
                 {[10,15,30,60].map(n => <option key={n} value={n}>Trước {n} phút</option>)}
-              </select>
-              <button className={control} disabled={busy} onClick={() => perform(enable)}>{status.minutes ? "Lưu" : "Bật thông báo"}</button>
+              </select>}
+              {(!status.minutes || reminder) && <button className={control} disabled={busy} onClick={() => perform(enable)}>{status.minutes ? "Lưu" : "Bật thông báo"}</button>}
               {status.minutes && <button className={control} disabled={busy} onClick={() => perform(async () => {
                 await api.post("/personal/push/test", { endpoint: status.sub.endpoint }); return "Đã gửi thông báo thử.";
               })}>Gửi thử</button>}

@@ -1,3 +1,4 @@
+import { notify, pushNotifications } from "../services/push.service.js";
 import { activeEmployee, loadStaff, checkAssignments, inTransaction, writeAssignments } from "../services/assignment.service.js";
 import { publishAssignments } from "../services/schedulePublication.service.js";
 import database from "../config/db.js";
@@ -321,12 +322,12 @@ export async function createScheduleNote(req, res) {
     }
 
     const { rows: employees } = await database.query("SELECT user_id FROM employees WHERE user_id IS NOT NULL");
+    await notify(
+      `INSERT INTO notifications (user_id, message, type, ref_id)
+       SELECT unnest($1::int[]), $2, 'SCHEDULE_NOTE', NULL`,
+      [employees.map(e => e.user_id), `Thông báo lịch: ${title} (${dates.join(", ")})`]
+    );
     for (const employee of employees) {
-      await database.query(
-        `INSERT INTO notifications (user_id, message, type, ref_id)
-         VALUES ($1, $2, 'SCHEDULE_NOTE', NULL)`,
-        [employee.user_id, `Thông báo lịch: ${title} (${dates.join(", ")})`]
-      );
       await sendScheduleNotificationEmail(
         employee.user_id,
         "SCHEDULE_NOTE",
@@ -505,7 +506,7 @@ export async function acceptSupplementalRequest(req, res) {
 
     const { request, employee, scheduleId } = accepted;
     const shiftText = `${request.shift_name} (${request.start_time} - ${request.end_time})`;
-    await database.query(
+    await notify(
       `INSERT INTO notifications (user_id, message, type, ref_id)
        VALUES ($1, $2, 'SUPPLEMENTAL_SHIFT_ACCEPTED', $3)`,
       [
@@ -756,10 +757,36 @@ export async function getEmployeeStats(req, res) {
   }
 }
 
+async function scheduleChanges(client, before, after) {
+  const previous = before?.status === "PUBLISHED" ? before : null;
+  const current = after?.status === "PUBLISHED" ? after : null;
+  const notices = [];
+  if (previous && previous.employee_id !== current?.employee_id) {
+    notices.push({ id: previous.employee_id, message: "Bạn không còn được xếp ca ngày " + previous.work_date + "." });
+  }
+  if (current && (!previous || current.employee_id !== previous.employee_id || current.shift_id !== previous.shift_id ||
+      current.work_date !== previous.work_date)) {
+    const action = previous?.employee_id === current.employee_id ? "Lịch làm của bạn đã thay đổi vào ngày " : "Bạn có ca làm mới ngày ";
+    notices.push({ id: current.employee_id, message: action + current.work_date + "." });
+  }
+  if (!notices.length) return [];
+  const { rows } = await client.query(
+    `INSERT INTO notifications(user_id, message, type)
+     SELECT e.user_id, n.message, 'SCHEDULE_CHANGED'
+     FROM jsonb_to_recordset($1::jsonb) AS n(id int, message text) JOIN employees e ON e.employee_id=n.id
+     WHERE e.user_id IS NOT NULL RETURNING notification_id`, [JSON.stringify(notices)]);
+  return rows;
+}
+
 export async function createSingleSchedule(req, res) {
   try {
     const status = req.body.status === "DRAFT" ? "DRAFT" : "PUBLISHED";
-    const [created] = await inTransaction(client => writeAssignments(client, [req.body], status, { allowUpdate: false }));
+    const { created, notices } = await inTransaction(async client => {
+      const [created] = await writeAssignments(client, [req.body], status, { allowUpdate: false });
+      const notices = await scheduleChanges(client, null, { ...req.body, status });
+      return { created, notices };
+    });
+    await pushNotifications(notices);
     res.json({ message: "Đã thêm ca làm thành công", schedule_id: created.schedule_id });
   } catch (error) {
     res.status(error.statusCode || 500).json({ message: error.message });
@@ -771,15 +798,16 @@ export async function updateSingleSchedule(req, res) {
     const id = Number(req.params.id);
     const updated = await inTransaction(async client => {
       const { rows: [old] } = await client.query(
-        "SELECT role_id FROM schedules WHERE schedule_id=$1 FOR UPDATE", [id]);
+        "SELECT role_id, status, employee_id, work_date, shift_id FROM schedules WHERE schedule_id=$1 FOR UPDATE", [id]);
       if (!old) return false;
       const [row] = await checkAssignments(client, [{ ...req.body, role_id: old.role_id }], { exclude: [id] });
-      await client.query(
-        "UPDATE schedules SET employee_id=$1, shift_id=$2, work_date=$3, status=$4 WHERE schedule_id=$5",
+      const { rows: [after] } = await client.query(
+        "UPDATE schedules SET employee_id=$1, shift_id=$2, work_date=$3, status=$4 WHERE schedule_id=$5 RETURNING *",
         [row.employee_id, row.shift_id, row.work_date, req.body.status === "DRAFT" ? "DRAFT" : "PUBLISHED", id]);
-      return true;
+      return scheduleChanges(client, old, after);
     });
     if (!updated) return res.status(404).json({ message: "Không tìm thấy ca làm" });
+    await pushNotifications(updated);
     res.json({ message: "Đã cập nhật ca làm thành công" });
   } catch (error) {
     res.status(error.statusCode || 500).json({ message: error.message });
@@ -801,15 +829,15 @@ export async function deleteSingleSchedule(req, res) {
       return res.status(403).json({ message: "Chỉ admin có thể xóa lịch" });
     }
 
-    const result = await database.query(
-      `DELETE FROM schedules WHERE schedule_id = $1`,
-      [id]
-    );
-
-    if (result.rowCount === 0) {
+    const notices = await inTransaction(async client => {
+      const { rows: [old] } = await client.query("DELETE FROM schedules WHERE schedule_id = $1 RETURNING *", [id]);
+      return old ? scheduleChanges(client, old, null) : null;
+    });
+    if (!notices) {
       return res.status(404).json({ message: "Không tìm thấy ca làm" });
     }
 
+    await pushNotifications(notices);
     res.json({ message: "Đã xóa ca làm thành công" });
   } catch (error) {
     console.error("[deleteSingleSchedule] Error:", error);

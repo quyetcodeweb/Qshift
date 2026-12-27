@@ -1,5 +1,6 @@
 import { pushKey, runPush, sendPush, validateDevice } from "../services/push.service.js";
 import { isReminderJob } from "../services/reminderAuth.js";
+import { readPolicy } from "../services/pushPolicy.js";
 import express from "express";
 import { createHash, randomBytes } from "node:crypto";
 import db from "../config/db.js";
@@ -55,7 +56,7 @@ router.post("/push", async (req, res) => {
 router.post("/push/status", async (req, res) => {
   const { rows } = await db.query("SELECT minutes FROM push_devices WHERE user_id=$1 AND endpoint=$2",
     [req.user.user_id,req.body.endpoint]);
-  res.json({ key: pushKey(), minutes: rows[0]?.minutes });
+  res.json({ key: pushKey(), minutes: rows[0]?.minutes, policy: await readPolicy() });
 });
 router.post("/push/test", async (req, res) => {
   const { rows } = await db.query("SELECT endpoint,keys FROM push_devices WHERE user_id=$1 AND endpoint=$2",

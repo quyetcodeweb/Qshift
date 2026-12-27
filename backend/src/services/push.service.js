@@ -1,3 +1,4 @@
+import { notificationContent } from "./pushContent.js";
 import webpush from "web-push";
 import db from "../config/db.js";
 import { invalidAssignment } from "./assignment.service.js";
@@ -23,22 +24,45 @@ export function validateDevice(subscription, minutes) {
   return { endpoint: url.href, keys: { p256dh: keys.p256dh, auth: keys.auth } };
 }
 
-export function sendPush(device, body, path, tag, ttl = 300) {
+export function sendPush(device, body, path, tag, ttl = 300, title = "Qshift") {
   return webpush.sendNotification({ endpoint: device.endpoint, keys: device.keys },
-    JSON.stringify({ body, path, tag }), {
+    JSON.stringify({ title, body, path, tag }), {
       vapidDetails: { subject: process.env.VAPID_SUBJECT, publicKey: pushKey(), privateKey: process.env.VAPID_PRIVATE_KEY },
       timeout: 8000, TTL: ttl,
     });
 }
 
-// A delivery claim is unique per device and event even when two jobs overlap.
-export async function runPush(deliver = sendPush) {
-  if (!pushKey() && deliver === sendPush) return { configured: false };
-  const { rows } = await db.query(`
-    WITH devices AS (
-      SELECT d.*, e.employee_id FROM push_devices d JOIN users u USING(user_id)
-      JOIN employees e USING(user_id) WHERE u.status AND u.role='EMPLOYEE'
-    ), periods AS (
+
+// Immediate and scheduled deliveries use the same per-device claim. A failed
+// attempt releases its claim for the next sweep, without rolling back the action.
+const devices = `devices AS (
+  SELECT d.*, e.employee_id FROM push_devices d JOIN users u USING(user_id)
+  JOIN employees e USING(user_id) WHERE u.status AND u.role='EMPLOYEE'
+)`;
+
+const notices = `due AS (
+  SELECT d.device_id, 'updates:' || n.notification_id AS event_key, 'updates' AS kind,
+    n.type, n.message, ar.month, ar.year
+  FROM devices d JOIN notifications n ON n.user_id=d.user_id
+  JOIN push_policy policy ON policy.category=CASE split_part(n.type,'_',1)
+    WHEN 'AVAILABILITY' THEN 'availability'
+    WHEN 'SCHEDULE' THEN 'schedule'
+    WHEN 'SUPPLEMENTAL' THEN 'schedule'
+    WHEN 'SHIFT' THEN 'swap'
+    WHEN 'ATTENDANCE' THEN 'attendance'
+    WHEN 'PAYROLL' THEN 'payroll'
+    ELSE 'other' END
+  LEFT JOIN availability_requests ar ON ar.id=n.ref_id AND ar.user_id=n.user_id
+    AND split_part(n.type,'_',1)='AVAILABILITY'
+  WHERE n.created_at>=d.subscribed_at AND n.created_at>=policy.enabled_from
+    AND n.created_at>now()-interval '12 hours' AND NOT n.is_read
+    AND ($1::int[] IS NULL OR n.notification_id=ANY($1))
+    AND (COALESCE(n.type,'') NOT IN ('AVAILABILITY_FILL_REQUEST','AVAILABILITY_FILL_REMINDER')
+      OR ar.status='PENDING')
+    AND (n.type IS DISTINCT FROM 'AVAILABILITY_EDIT_APPROVED' OR ar.status='EDIT_APPROVED')
+)`;
+
+const timers = `periods AS (
       SELECT s.employee_id,s.schedule_id, a.check_in,a.check_out,
         (s.work_date+sh.start_time) AT TIME ZONE 'Asia/Ho_Chi_Minh' AS begins,
         (s.work_date+sh.end_time+(sh.end_time<=sh.start_time)::int*interval '1 day')
@@ -55,47 +79,76 @@ export async function runPush(deliver = sendPush) {
              AND NOT EXISTS (SELECT 1 FROM periods x WHERE x.employee_id=p.employee_id AND x.ends=p.begins))
          OR (p.check_in IS NOT NULL AND p.check_out IS NULL AND now() BETWEEN p.ends AND p.ends+interval '1 hour'
              AND NOT EXISTS (SELECT 1 FROM periods x WHERE x.employee_id=p.employee_id AND x.begins=p.ends))
-      UNION ALL
-      SELECT d.device_id, max(n.notification_id)::text, 'updates', NULL, NULL FROM devices d
-      JOIN notifications n ON n.user_id=d.user_id AND n.created_at>=d.subscribed_at
-        AND n.created_at>now()-interval '12 hours' AND NOT n.is_read GROUP BY d.device_id
     ), due AS (
       SELECT device_id, kind || ':' || id AS event_key, kind, begins, ends FROM events
-    ), claims AS (
+      JOIN push_policy ON category=CASE WHEN kind='soon' THEN 'reminder' ELSE 'attendance' END
+      WHERE enabled_from IS NOT NULL
+    )`;
+
+async function dispatch(connection, source, values, deliver, immediate = false) {
+  const { rows } = await connection.query(`
+    WITH ${devices}, ${source}, claims AS (
       INSERT INTO push_deliveries(device_id,event_key)
       SELECT device_id,event_key FROM due a WHERE NOT EXISTS
         (SELECT 1 FROM push_deliveries b WHERE b.device_id=a.device_id AND b.event_key=a.event_key)
-      ORDER BY device_id,event_key LIMIT 100 ON CONFLICT DO NOTHING RETURNING *
+      ORDER BY device_id,event_key ${immediate ? "" : "LIMIT 100"} ON CONFLICT DO NOTHING RETURNING *
     )
-    SELECT device_id, d.endpoint,d.keys,c.event_key,q.kind,q.begins,q.ends FROM claims c
-    JOIN devices d USING(device_id) JOIN due q USING(device_id,event_key)`);
+    SELECT d.endpoint,d.keys,q.* FROM claims c
+    JOIN devices d USING(device_id) JOIN due q USING(device_id,event_key)`, values);
   const result = { sent: 0, failed: 0, removed: 0 };
   const time = date => new Date(+date + 7 * 3600000).toISOString().slice(11,16);
   async function worker() {
     while (rows.length) {
       const device = rows.pop();
       const { kind, begins, ends } = device;
-      const body = kind === "updates" ? "Có cập nhật mới. Mở Qshift để xem."
+      const notice = kind === "updates" ? notificationContent(device) : null;
+      const body = notice ? notice.body
         : kind === "soon" ? "Ca sắp tới bắt đầu lúc " + time(begins) + "."
         : kind === "in" ? "Ca đã bắt đầu. Bạn chưa chấm vào."
         : "Ca đã kết thúc. Bạn chưa chấm ra.";
       const deadline = kind === "soon" ? begins : kind === "in" ? ends : null;
       const ttl = deadline ? Math.max(1, Math.min(300, Math.floor((deadline - Date.now()) / 1000))) : 300;
       try {
-        await deliver(device, body, kind === "updates" ? "/notifications" : "/", device.event_key, ttl);
+        await deliver(device, body, notice?.path || "/", device.event_key, notice ? 3600 : ttl, notice?.title);
         result.sent++;
       } catch (err) {
         if ([404,410].includes(err.statusCode)) {
-          await db.query("DELETE FROM push_devices WHERE device_id=$1", [device.device_id]);
+          await connection.query("DELETE FROM push_devices WHERE device_id=$1", [device.device_id]);
           result.removed++;
         } else {
-          await db.query("DELETE FROM push_deliveries WHERE device_id=$1 AND event_key=$2", [device.device_id, device.event_key]);
+          await connection.query("DELETE FROM push_deliveries WHERE device_id=$1 AND event_key=$2", [device.device_id, device.event_key]);
           result.failed++;
         }
       }
     }
   }
   await Promise.all(Array.from({ length: Math.min(6, rows.length) }, worker));
+  return result;
+}
+
+// Pass only IDs returned by this operation, after its commit. No unrelated
+// reminders or older notices should be triggered by an interactive request.
+export async function pushNotifications(rows, connection = db) {
+  if (!rows.length || !pushKey()) return;
+  try {
+    const ids = rows.map(row => row.notification_id);
+    const result = await dispatch(connection, notices, [ids], sendPush, true);
+    if (result.failed) console.warn("[push] Pending retry:", result.failed);
+  } catch (error) {
+    console.warn("[push] Dispatch deferred:", error.code || error.name);
+  }
+}
+
+export async function notify(sql, params) {
+  const { rows } = await db.query(sql + " RETURNING notification_id", params);
+  await pushNotifications(rows);
+}
+
+export async function runPush(deliver = sendPush) {
+  if (!pushKey() && deliver === sendPush) return { configured: false };
+  const result = await dispatch(db, timers, [], deliver);
+  const updates = await dispatch(db, notices, [null], deliver);
+  for (const key of Object.keys(result)) result[key] += updates[key];
   await db.query("DELETE FROM push_deliveries WHERE claimed_at<now()-interval '3 days'");
   return result;
 }

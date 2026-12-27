@@ -765,7 +765,11 @@ export default function ShiftsCalendar() {
     setActiveTab(new URLSearchParams(search).has("swap") ? "swap" : "calendar");
   }, [search]);
   const [viewMode, setViewMode] = useState("month");
-  const [cursorDate, setCursorDate] = useState(new Date());
+  const [cursorDate, setCursorDate] = useState(() => {
+    const date = new URLSearchParams(search).get("date");
+    const target = new Date(date + "T00:00:00");
+    return /^\d{4}-\d{2}-\d{2}$/.test(date) && !Number.isNaN(target.getTime()) ? target : new Date();
+  });
   const [currentEmployeeId, setCurrentEmployeeId] = useState(null);
   const [loading, setLoading] = useState(false);
   const [swapCandidate, setSwapCandidate] = useState(null);

@@ -1,3 +1,4 @@
+import { pushNotifications } from "./push.service.js";
 import { isCalendarDate } from "../../../shared/shiftTime.mjs";
 import { inTransaction, invalidAssignment, writeAssignments } from "./assignment.service.js";
 import { recipientEmail, sendEmail } from "./emailNotification.service.js";
@@ -31,16 +32,17 @@ async function insertRequests(client, requests, userId) {
 
 async function recordNotifications(client, messages) {
   const input = JSON.stringify(messages);
-  await client.query(
+  const { rows: notifications } = await client.query(
     "INSERT INTO notifications(user_id, message, type, ref_id)" +
     " SELECT e.user_id, m.message, m.type, m.ref_id FROM employees e CROSS JOIN" +
     " jsonb_to_recordset($1::jsonb) AS m(message text, type text, ref_id int)" +
-    " WHERE e.user_id IS NOT NULL", [input]);
+    " WHERE e.user_id IS NOT NULL RETURNING notification_id", [input]);
   const { rows } = await client.query(
     "SELECT COALESCE(NULLIF(btrim(e.email),''), NULLIF(u.username,'')) AS email, p.schedule, p.availability" +
     " FROM employees e JOIN users u USING(user_id) LEFT JOIN employee_email_preferences p USING(employee_id)");
-  return rows.flatMap(employee => messages.filter(m => recipientEmail(employee.email) && employee[m.preference] !== false)
+  const mail = rows.flatMap(employee => messages.filter(m => recipientEmail(employee.email) && employee[m.preference] !== false)
     .map(m => ({ to: employee.email, subject: "Thông báo Qshift", text: m.message })));
+  return { mail, notifications };
 }
 
 // Complete all database writes before contacting SMTP. Limit simultaneous deliveries.
@@ -71,7 +73,7 @@ export async function publishAssignments({ shifts = [], requests = [], month, ye
       throw invalidAssignment("Các ca làm phải thuộc tháng cần công bố.");
     }
   }
-  const { createdIds, mail } = await inTransaction(async client => {
+  const { createdIds, mail, notifications } = await inTransaction(async client => {
     await writeAssignments(client, shifts, "PUBLISHED");
     const createdIds = await insertRequests(client, requests, userId);
     const messages = [];
@@ -86,8 +88,8 @@ export async function publishAssignments({ shifts = [], requests = [], month, ye
         message: "Có " + createdIds.length + " yêu cầu đăng ký bổ sung lịch làm (" + dates + ").",
       });
     }
-    return { createdIds, mail: await recordNotifications(client, messages) };
+    return { createdIds, ...await recordNotifications(client, messages) };
   });
-  await deliver(mail);
+  await Promise.all([pushNotifications(notifications), deliver(mail)]);
   return { created: createdIds.length, createdIds };
 }

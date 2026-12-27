@@ -149,6 +149,17 @@ migration lúc khởi động. Triển khai frontend và backend cùng phiên b�
 
 ### Thông báo đẩy
 
+Admin mở **Thông báo → Cài đặt thông báo đẩy** để bật hoặc tắt từng nhóm cho toàn bộ
+thiết bị nhân viên đã đăng ký. Lựa chọn được lưu ngay. Tắt **Chấm công** sẽ dừng
+nhắc quên chấm vào, chấm ra và kết quả xin đi trễ. **Nhắc trước ca** có công tắc riêng.
+Email, thông báo trong ứng dụng và nút Gửi thử trên thiết bị vẫn hoạt động độc lập.
+
+Sau khi áp dụng migration 006, các nhóm mặc định đều bật. Máy chủ gửi các sự kiện mới
+ngay sau khi lưu thành công. Tác vụ định kỳ xử lý nhắc ca và thử lại các thông báo
+chưa đọc trong 12 giờ gần nhất. Mỗi thiết bị dùng cùng một mã sự kiện cho cả hai
+luồng để tránh gửi trùng. Bật lại một nhóm sẽ bỏ qua những tin đã phát sinh khi tắt.
+Nếu yêu cầu nhập lịch rảnh vẫn đang chờ, dùng nút nhắc để tạo một thông báo mới.
+
 1. Chạy `npx web-push generate-vapid-keys` trong thư mục `backend` sau khi cài gói.
    Cấu hình `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` và `VAPID_SUBJECT` (ví dụ `mailto:admin@example.org`)
    trong môi trường backend. Giữ ổn định cặp khóa giữa các lần triển khai. Không commit khóa riêng.

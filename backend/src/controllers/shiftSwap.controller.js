@@ -1,3 +1,4 @@
+import { pushNotifications } from "../services/push.service.js";
 import { checkAssignments, invalidAssignment } from "../services/assignment.service.js";
 import database from "../config/db.js";
 import { sendUserEmail } from "../services/emailNotification.service.js";
@@ -40,12 +41,13 @@ async function getAdmins(connection) {
 }
 
 async function notifyUser(userId, type, message, refId, connection = database) {
-  if (!userId) return;
-  await connection.query(
+  if (!userId) return [];
+  const { rows } = await connection.query(
     `INSERT INTO notifications (user_id, message, type, ref_id)
-     VALUES ($1, $2, $3, $4)`,
+     VALUES ($1, $2, $3, $4) RETURNING notification_id`,
     [userId, message, type, refId],
   );
+  if (connection === database) await pushNotifications(rows);
   try {
     await sendUserEmail(userId, "shift_swap", {
       subject: "Thông báo đổi ca Qshift",
@@ -54,6 +56,7 @@ async function notifyUser(userId, type, message, refId, connection = database) {
   } catch (error) {
     console.warn("[email] shift swap notification skipped:", error.message);
   }
+  return rows;
 }
 
 async function notifyAdmins(type, message, refId, connection = database) {
@@ -404,7 +407,7 @@ export async function respondToShiftSwapRequest(req, res) {
         [TARGET_REJECTED_STATUS, id],
       );
 
-      await notifyUser(
+      const notices = await notifyUser(
         request.requester_user_id,
         "SHIFT_SWAP_TARGET_REJECTED",
         `${request.target_employee_name} đã từ chối yêu cầu đổi ca của bạn.`,
@@ -419,6 +422,7 @@ export async function respondToShiftSwapRequest(req, res) {
       );
 
       await connection.query("COMMIT");
+      await pushNotifications(notices, connection);
       return res.json({ message: "Đã từ chối yêu cầu đổi ca" });
     }
 
@@ -450,10 +454,11 @@ export async function respondToShiftSwapRequest(req, res) {
     );
 
     const approvedMessage = `${request.target_employee_name} đã chấp nhận đổi ca với ${request.requester_employee_name}.`;
-    await notifyUser(request.requester_user_id, "SHIFT_SWAP_APPROVED", approvedMessage, id, connection);
+    const notices = await notifyUser(request.requester_user_id, "SHIFT_SWAP_APPROVED", approvedMessage, id, connection);
     await notifyAdmins("SHIFT_SWAP_APPROVED_ADMIN", approvedMessage, id, connection);
 
     await connection.query("COMMIT");
+    await pushNotifications(notices, connection);
     res.json({ message: "Đã chấp nhận và cập nhật ca làm" });
   } catch (error) {
     await connection.query("ROLLBACK");
@@ -567,10 +572,11 @@ export async function revertShiftSwapByAdmin(req, res) {
     );
 
     const message = `Admin không cho phép đổi ca giữa ${request.requester_employee_name} và ${request.target_employee_name}. Lý do: ${reason}`;
-    await notifyUser(request.requester_user_id, "SHIFT_SWAP_ADMIN_REVERTED", message, id, connection);
-    await notifyUser(request.target_user_id, "SHIFT_SWAP_ADMIN_REVERTED", message, id, connection);
+    const first = await notifyUser(request.requester_user_id, "SHIFT_SWAP_ADMIN_REVERTED", message, id, connection);
+    const second = await notifyUser(request.target_user_id, "SHIFT_SWAP_ADMIN_REVERTED", message, id, connection);
 
     await connection.query("COMMIT");
+    await pushNotifications([...first, ...second], connection);
     res.json({ message: "Đã hoàn tác đổi ca" });
   } catch (error) {
     await connection.query("ROLLBACK");

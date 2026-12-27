@@ -1,3 +1,4 @@
+import { notify } from "../services/push.service.js";
 import database from "../config/db.js";
 import { sendUserEmail } from "../services/emailNotification.service.js";
 
@@ -516,7 +517,7 @@ export async function createPayrollAdjustment(req, res) {
     const employee = employees[0];
     if (employee?.user_id) {
       const label = type === "BONUS" ? "thưởng" : "phạt";
-      await database.query(
+      await notify(
         `INSERT INTO notifications (user_id, message, type, ref_id)
          VALUES ($1, $2, 'PAYROLL_ADJUSTMENT', $3)`,
         [
@@ -741,7 +742,7 @@ export async function respondPayrollFeedback(req, res) {
       [status, adminReply, feedbackId]
     );
 
-    await database.query(
+    await notify(
       `INSERT INTO notifications (user_id, message, type, ref_id)
        VALUES ($1, $2, 'PAYROLL_FEEDBACK_RESPONSE', $3)`,
       [

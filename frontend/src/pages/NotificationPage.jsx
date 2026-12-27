@@ -1,4 +1,5 @@
 import Button from "../components/Button";
+import PushSettings from "../components/PushSettings";
 import OperationalPageHeader from "../components/OperationalPageHeader";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -9,6 +10,7 @@ import {
   CalendarDaysIcon,
   CheckCircleIcon,
   ClockIcon,
+  AdjustmentsHorizontalIcon,
   FunnelIcon,
   InboxIcon,
   PaperAirplaneIcon,
@@ -137,6 +139,7 @@ function ActionButton({ children, tone = "gray", onClick }) {
 
 export default function NotificationPage() {
   const [data, setData] = useState([]);
+  const [showPush, setShowPush] = useState(false);
   const [replyById, setReplyById] = useState({});
   const [swapReasonById, setSwapReasonById] = useState({});
   const [loading, setLoading] = useState(false);
@@ -483,7 +486,14 @@ export default function NotificationPage() {
 
   return (
     <div className="mx-auto max-w-[1180px] space-y-5">
-      <OperationalPageHeader title="Thông báo" />
+      <OperationalPageHeader title="Thông báo" actions={role === "ADMIN" && (
+        <Button variant="secondary" aria-expanded={showPush} aria-controls="push-settings"
+          onClick={() => setShowPush(open => !open)}>
+          <AdjustmentsHorizontalIcon className="h-5 w-5" aria-hidden="true" />
+          Cài đặt thông báo đẩy
+        </Button>
+      )} />
+      {role === "ADMIN" && showPush && <PushSettings />}
       {loading && data.length === 0 ? (
         <div className="rounded-2xl border border-gray-200 bg-white p-10 text-center shadow-sm">
           <ArrowPathIcon className="mx-auto h-8 w-8 animate-spin text-cyan-600" />

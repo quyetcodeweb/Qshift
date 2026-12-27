@@ -24,14 +24,19 @@ self.addEventListener("fetch", event => {
 });
 self.addEventListener("push", event => {
   const payload = event.data?.json() || {};
-  event.waitUntil(self.registration.showNotification("Qshift", {
+  const title = payload.title && payload.title !== "Qshift" ? "Qshift · " + payload.title : "Qshift";
+  event.waitUntil(self.registration.showNotification(title, {
     body: payload.body || "Bạn có thông báo mới.",
     icon: "/qshift-192.png", tag: payload.tag || "updates", data: payload.path,
   }));
 });
 self.addEventListener("notificationclick", event => {
   event.notification.close();
-  const path = ["/notifications", "/market", "/", "/attendance"].includes(event.notification.data) ? event.notification.data : "/";
+  const target = event.notification.data;
+  const allowed = ["/notifications", "/market", "/", "/attendance", "/payroll", "/shifts", "/shifts?swap=1"];
+  const path = typeof target === "string" && (allowed.includes(target) ||
+    /^\/availabilityPage\?month=([1-9]|1[0-2])&year=\d{4}$/.test(target) ||
+    /^\/shifts\?date=\d{4}-\d{2}-\d{2}$/.test(target)) ? target : "/";
   event.waitUntil((async () => {
     const tabs = await clients.matchAll({ type: "window", includeUncontrolled: true });
     const tab = tabs.find(t => new URL(t.url).origin === self.location.origin);
