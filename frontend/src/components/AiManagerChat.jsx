@@ -2,7 +2,7 @@ import { AnimatePresence, motion as Motion, useReducedMotion } from "motion/reac
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   ArrowPathIcon, ArrowUpRightIcon, CalendarDaysIcon, ChartBarIcon,
-  ChevronDownIcon, ClockIcon, UserGroupIcon, XMarkIcon,
+  ChatBubbleLeftRightIcon, ChevronDownIcon, ClockIcon, UserGroupIcon, XMarkIcon,
 } from "@heroicons/react/24/outline";
 import { useNavigate } from "react-router-dom";
 import api from "../services/api";
@@ -11,17 +11,9 @@ import { QQ, QQAnswer, QQSendIcon, QQThinking } from "./QQ";
 import "./qqChat.css";
 import { LAUNCHER_SIZE, useQQDrag } from "./useQQDrag";
 
-function welcomeMessage(isAdmin) {
-  return {
-    role: "assistant",
-    content: isAdmin
-      ? "Mình là QQ. Mình có thể giúp xếp lịch, tìm người thay ca và tra cứu nhân sự, chấm công, lương."
-      : "Mình là QQ. Mình chỉ tra cứu lịch, chấm công và yêu cầu gắn với tài khoản của bạn.",
-  };
-}
-
 const QUICK_PROMPTS = {
   admin: [
+    [ChatBubbleLeftRightIcon, "Kể mình nghe một chuyện vui đi QQ!"],
     [UserGroupIcon, "Ngày mai ai có thể thay ca?"],
     [CalendarDaysIcon, "Ai đã đăng ký nhưng chưa được xếp ca ngày mai?"],
     [ClockIcon, "Hôm nay có gì cần xử lý?"],
@@ -32,6 +24,7 @@ const QUICK_PROMPTS = {
     [ChartBarIcon, "Tóm tắt bảng lương gần đây"],
   ],
   employee: [
+    [ChatBubbleLeftRightIcon, "Kể mình nghe một chuyện vui đi QQ!"],
     [ClockIcon, "Mình xin trễ 15 phút"],
     [CalendarDaysIcon, "Có ca nào mình nhận thêm được không?"],
     [CalendarDaysIcon, "Hôm nay tôi làm ca nào?"],
@@ -50,8 +43,8 @@ function Welcome({ isAdmin, onPrompt, onSchedule }) {
         <QQ mood="hello" size={108} />
         <div>
           <h3>Chào bạn, mình là QQ!</h3>
-          <p>{isAdmin ? "Cùng xếp lịch, tìm người thay ca hay xem chấm công nhé?"
-            : "Mình có thể tra lịch, chấm công và các yêu cầu của riêng bạn."}</p>
+          <p>{isAdmin ? "Mình có thể trò chuyện, giúp bạn xếp lịch và tìm người thay ca."
+            : "Bạn cứ kể mình nghe chuyện hôm nay, hoặc hỏi mình về lịch làm và chấm công nhé."}</p>
         </div>
       </div>
       {isAdmin && (
@@ -142,8 +135,8 @@ export default function AiManagerChat() {
   const [open, setOpen] = useState(false);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
-  const [items, setItems] = useState(() => [welcomeMessage(isAdmin)]);
-  const [firstAnimated, setFirstAnimated] = useState(1);
+  const [items, setItems] = useState([]);
+  const [firstAnimated, setFirstAnimated] = useState(0);
   const reduced = useReducedMotion();
   const { dragging, launcherProps } = useQQDrag(open, reduced);
 
@@ -161,7 +154,7 @@ export default function AiManagerChat() {
   useLayoutEffect(() => {
     const thread = threadRef.current;
     if (!open || !thread) return;
-    if (items.length === 1) {
+    if (items.length === 0) {
       thread.scrollTop = 0;
       return;
     }
@@ -197,8 +190,8 @@ export default function AiManagerChat() {
         isAdmin ? "/ai/manager-chat" : "/ai/employee-chat",
         {
           message: text,
-          schedule_context: isAdmin ? context : undefined,
-          history: nextItems.slice(-6).map(({ role, content }) => ({ role, content })),
+          schedule_context: context,
+          history: items.slice(-8).map(({ role, content, conversation }) => ({ role, content, conversation })),
         },
         { headers: authHeaders() },
       );
@@ -211,6 +204,7 @@ export default function AiManagerChat() {
           highlights: data.highlights || [],
           followups: data.followups || [],
           actions: data.actions || [],
+          conversation: data.conversation === true,
           scheduleContext: data.schedule_context,
           dataSources: data.data_sources || [],
         },
@@ -261,7 +255,7 @@ export default function AiManagerChat() {
   };
 
   const resetConversation = () => {
-    setItems([welcomeMessage(isAdmin)]);
+    setItems([]);
     setMessage("");
     focusComposer();
   };
@@ -273,7 +267,7 @@ export default function AiManagerChat() {
     setOpen(true);
   };
 
-  const welcome = items.length === 1;
+  const welcome = items.length === 0;
   const mood = busy ? "thinking" : message ? "listening" : "idle";
   const hidden = reduced ? { opacity: 0 } : { opacity: 0, scale: 0.91, y: 15 };
   return (
@@ -319,14 +313,14 @@ export default function AiManagerChat() {
               {welcome && <Welcome isAdmin={isAdmin} onPrompt={askQuickPrompt}
                 onSchedule={() => runAction({ type: "schedule" })} />}
               <div role="log" aria-label="Tin nhắn" aria-relevant="additions" className="qq-log">
-                {items.slice(1).map((item, i) => (
-                  <Message key={i} item={item} busy={busy} onAction={runAction} animate={i + 1 >= firstAnimated} />
+                {items.map((item, i) => (
+                  <Message key={i} item={item} busy={busy} onAction={runAction} animate={i >= firstAnimated} />
                 ))}
               </div>
               {busy && (
                 <div className="qq-incoming qq-received" role="status">
                   <QQ mood="thinking" size={38} />
-                  <div className="qq-bubble"><QQThinking /></div>
+                  <div className="qq-bubble"><QQThinking>QQ đang nghĩ</QQThinking></div>
                 </div>
               )}
             </div>
@@ -341,7 +335,7 @@ export default function AiManagerChat() {
                       sendMessage();
                     }
                   }}
-                  placeholder={isAdmin ? "Hỏi QQ về lịch, lương, chấm công…" : "Hỏi QQ về lịch hoặc chấm công…"}
+                  maxLength={4000} placeholder="Nhắn QQ chuyện gì cũng được…"
                 />
                 <button type="submit" disabled={busy || !message.trim()} aria-label="Gửi tin nhắn">
                   <QQSendIcon busy={busy} />

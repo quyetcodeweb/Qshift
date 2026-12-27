@@ -1,3 +1,4 @@
+import { answerConversation, isConversationRequest, isWorkQuestion } from "./qqConversation.service.js";
 import { calendarAnswer, questionDate } from "./scheduleChat.service.js";
 import { vietnamDateTimeParts, addDays, isScheduleActiveNow, queryOrEmpty, buildChatDataSources, normalizeVietnamese, action } from "./chatUtils.js";
 
@@ -24,7 +25,7 @@ async function getEmployeeChatContext(authUser = {}) {
   }
 
   const employeeRows = await queryOrEmpty(
-    `SELECT employee_id, name
+    `SELECT employee_id
      FROM employees
      WHERE user_id = $1
      LIMIT 1`,
@@ -121,7 +122,6 @@ async function getEmployeeChatContext(authUser = {}) {
     ]);
 
   return {
-    employee: { employee_id: employee.employee_id, name: employee.name || "Bạn" },
     now,
     today_schedules: todaySchedules,
     upcoming_schedules: upcomingSchedules,
@@ -137,30 +137,6 @@ async function getEmployeeChatContext(authUser = {}) {
 
 function buildEmployeeChatAnswer(message, context) {
   const question = normalizeVietnamese(message);
-  const restrictedTerms = [
-    "luong",
-    "salary",
-    "nhan vien khac",
-    "danh sach nhan vien",
-    "so dien thoai",
-    "email",
-    "dia chi",
-    "ai dang lam",
-    "ai lam viec",
-    "bao cao",
-    "thong ke",
-  ];
-
-  if (restrictedTerms.some((term) => question.includes(term))) {
-    return {
-      answer: "Mình chỉ hỗ trợ tra cứu lịch, chấm công và yêu cầu của chính bạn. Thông tin về lương, nhân sự hoặc báo cáo nội bộ không khả dụng trong chat này.",
-      highlights: [],
-      followups: ["Bạn có thể hỏi về ca hôm nay, lịch 7 ngày tới hoặc trạng thái yêu cầu của mình."],
-      actions: [],
-      data_sources: [],
-    };
-  }
-
   const guide = (answer, label, path) => ({
     answer, actions: [employeeChatAction(label, path)], highlights: [], followups: [], data_sources: [],
   });
@@ -215,7 +191,7 @@ function buildEmployeeChatAnswer(message, context) {
   }
 
   const asksCurrentShift =
-    question.includes("dang lam") || question.includes("dang truc") || question.includes("hien tai");
+    /\b(dang lam|dang truc|dang trong ca|hien tai|bay gio)\b/.test(question) && !/cham cong|check ?(in|out)/.test(question);
   if (asksCurrentShift) {
     const active = context.active_schedules || [];
     return {
@@ -232,7 +208,7 @@ function buildEmployeeChatAnswer(message, context) {
   }
 
   const asksAttendance =
-    question.includes("cham cong") || question.includes("check in") || question.includes("checkin") || question.includes("di tre");
+    /\b(cham cong|cham vao|cham ra|check ?in|check ?out|di tre)\b/.test(question);
   if (asksAttendance) {
     const records = context.today_attendance || [];
     const lateCount = records.filter((record) => record.progress_status === "LATE").length;
@@ -297,7 +273,9 @@ function buildEmployeeChatAnswer(message, context) {
   }
 
   const asksToday =
-    question.includes("hom nay") || question.includes("lich cua toi") || question.includes("ca cua toi");
+    date === context.now.date || /^(hom nay|today|lich|lich minh|lich toi)$/.test(question) ||
+    (!/tuan|sap toi|7 ngay|ngay toi|thang/.test(question) &&
+      /\b(lich cua|ca cua|lam ca|co ca|may ca|vao ca|tan ca|lich lam|di lam|gio lam|lam may gio)\b/.test(question));
   if (asksToday) {
     const schedules = context.today_schedules || [];
     return {
@@ -329,24 +307,40 @@ function buildEmployeeChatAnswer(message, context) {
   }
 
   return {
-    answer: `Mình có thể giúp bạn tra cứu thông tin cá nhân, ${context.employee.name}: lịch hôm nay, ca đang diễn ra, lịch 7 ngày tới, chấm công hôm nay và yêu cầu đang chờ xử lý.`,
-    highlights: ["Chat này không hiển thị thông tin nhân sự, lương hoặc dữ liệu quản trị."],
-    followups: [
-      "Hôm nay tôi làm ca nào?",
-      "Tình hình chấm công hôm nay của tôi thế nào?",
-      "Tôi có yêu cầu nào đang chờ xử lý không?",
-    ],
-    actions: [],
-    data_sources: [],
+    answer: "Bạn muốn mình kiểm tra ca nào hoặc ngày nào? Bạn có thể nói “mai mình làm ca nào?” hoặc mở lịch cá nhân nhé.",
+    actions: [employeeChatAction("Mở lịch cá nhân", "/shifts")],
   };
 }
 
-export async function answerEmployeeChat({ message, user }) {
+export async function answerEmployeeChat({ message, user, history, scheduleContext }) {
   if (user?.role !== "EMPLOYEE") {
     throw employeeChatError("Chỉ nhân viên mới có thể dùng trợ lý cá nhân.", 403);
   }
-  const calendar = calendarAnswer(message, vietnamDateTimeParts());
+  if (!(user.user_id || user.id)) throw employeeChatError("Không xác định được phiên đăng nhập.", 401);
+
+  const text = normalizeVietnamese(message).replace(/[^a-z0-9]+/g, " ").trim();
+  const restricted = text.replace(/\b(viet|soan) email\b/g, "").replace(/\b(nang|chat|so|khoi|thoi) luong\b/g, "");
+  if (/\b(luong|salary|payroll|nhan vien khac|danh sach nhan vien|so dien thoai|email|dia chi|ai dang lam|ai lam viec|ai lam ca|ai di lam|bao cao|thong ke|ho so nhan vien)\b/.test(restricted)) {
+    return { answer: "Mình chỉ có thể tra cứu lịch, chấm công và yêu cầu của chính bạn. QQ không cung cấp lương hoặc thông tin riêng của người khác trong chat này." };
+  }
+
+  const now = vietnamDateTimeParts();
+  const calendar = calendarAnswer(message, now, { calendar: scheduleContext?.calendar === true });
   if (calendar) return calendar;
+
+  // Carry only the subject of a follow-up, never the identity or rows from the client.
+  const followup = scheduleContext?.personalSchedule === true &&
+    /^(?:(?:con|the|vay) )*(?:hom nay|mai|ngay mai|ngay kia|ngay mot|thu \w+|chu nhat|\d{1,2} \d{1,2}(?: \d{4})?)(?: thi sao)?$/.test(text);
+  if (isConversationRequest(message) || (!followup && !isWorkQuestion(message) &&
+      !/\b(ranh (tat ca|ca|moi|cac|buoi|thu|cuoi)|dang lam ca|dang lam khong)\b/.test(text))) {
+    return answerConversation({ message, history, now });
+  }
   const context = await getEmployeeChatContext(user);
-  return buildEmployeeChatAnswer(message, context);
+  // "Mai" in an employee's own schedule refers to tomorrow, not a colleague named Mai.
+  const query = message.replace(/^mai\b/i, "ngày mai");
+  const result = buildEmployeeChatAnswer(followup ? query + " lịch làm" : query, context);
+  if (result.data_sources?.some(source => ["today_schedules", "upcoming_schedules", "active_schedules"].includes(source.key))) {
+    result.schedule_context = { personalSchedule: true };
+  }
+  return result;
 }

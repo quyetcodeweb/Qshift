@@ -355,6 +355,18 @@ test("Qshift API with an isolated PostgreSQL schema", async t => {
   assert.ok(myDay.answer.includes(tomorrowLabel));
   const personal = await api("/ai/employee-chat", "POST", { message: "Mai tôi làm ca nào?" }, alice);
   assert.ok(personal.highlights.some(line => line.includes("Night")));
+  const mySchedule = await api("/ai/employee-chat", "POST", { message: "Hôm nay mình làm ca nào?" }, alice);
+  const followSchedule = await api("/ai/employee-chat", "POST", {
+    message: "Còn mai?", schedule_context: mySchedule.schedule_context,
+  }, alice);
+  assert.ok(followSchedule.highlights.some(line => line.includes("Night")));
+  const casual = await api("/ai/employee-chat", "POST", { message: "tui có đẹp k" }, alice);
+  assert.equal(casual.conversation, true);
+  const followChat = await api("/ai/employee-chat", "POST", {
+    message: "Sao bạn biết?",
+    history: [{ role: "user", content: "tui có đẹp k" }, { role: "assistant", content: casual.answer, conversation: true }],
+  }, alice);
+  assert.match(followChat.answer, /tin nhắn/);
   const otherQuestion = await chat("Câu hỏi chưa rõ nội dung");
   assert.doesNotMatch(otherQuestion.answer, /đã nhận câu hỏi|0 ca và 0 nhân viên/);
   assert.deepEqual(otherQuestion.data_sources, []);

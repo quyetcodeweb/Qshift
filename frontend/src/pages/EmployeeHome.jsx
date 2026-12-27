@@ -1,12 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowPathIcon, ArrowRightIcon, ClockIcon } from "@heroicons/react/24/outline";
-import { QQ } from "../components/QQ";
+import {
+  ArrowPathIcon, ArrowsRightLeftIcon, CalendarDaysIcon, ChevronRightIcon,
+  ClockIcon, HandRaisedIcon, PlusCircleIcon, ExclamationCircleIcon,
+} from "@heroicons/react/24/outline";
+import { ShiftCard, WeekSchedule } from "../components/TodaySchedule";
+import { shiftBounds } from "../../../shared/shiftTime.mjs";
+import "./employeeHome.css";
 import DeviceTools from "../components/DeviceTools";
 import api from "../services/api";
 import { getUser } from "../utils/auth";
 import { getCurrentPosition } from "../utils/position";
-import { agenda, dateKey, localClock, shortDay, timeRange } from "../utils/personalSchedule";
+import { agenda, dateKey, localClock } from "../utils/personalSchedule";
 
 function storedSchedule() {
   try {
@@ -26,11 +31,45 @@ function remember(shifts, owner) {
   } catch { return false; }
 }
 
-const linkStyle = "flex items-center justify-between gap-3 rounded-xl bg-white px-4 py-3 font-semibold text-slate-700 shadow-sm transition hover:bg-indigo-50 active:scale-[.99]";
+const fullDate = new Intl.DateTimeFormat("vi-VN", {
+  timeZone: "UTC", weekday: "long", day: "numeric", month: "long",
+});
+
+function Shortcuts({ lateId }) {
+  const links = [
+    lateId ? [<ClockIcon className="h-6 w-6"/>, "Xin trễ", "/attendance?late=15&shift=" + lateId] : [<ClockIcon className="h-6 w-6"/>, "Chấm công", "/attendance"],
+    [<ArrowsRightLeftIcon className="h-6 w-6"/>, "Đổi ca", "/shifts?swap"],
+    [<PlusCircleIcon className="h-6 w-6"/>, "Nhận ca", "/market"],
+    [<HandRaisedIcon className="h-6 w-6"/>, "Nhường ca", "/market?mine"],
+  ];
+  return <nav aria-label="Thao tác nhanh" className="today-actions">
+    {links.map(([icon, label, path]) => <Link key={label} to={path}>
+      <span>{icon}</span>{label}
+    </Link>)}
+  </nav>;
+}
+
+function Reminders({ request, swaps, missed }) {
+  const links = [
+    missed > 0 && [<ExclamationCircleIcon className="h-5 w-5 shrink-0"/>, missed + " ca chưa ghi nhận giờ vào", "/attendance/history"],
+    swaps > 0 && [<ArrowsRightLeftIcon className="h-5 w-5 shrink-0"/>, swaps + " đề nghị đổi ca đang chờ bạn", "/shifts?swap"],
+    request && [<CalendarDaysIcon className="h-5 w-5 shrink-0"/>, "Đăng ký lịch rảnh tháng " + request.month + "/" + request.year,
+      "/availabilityPage?month=" + request.month + "&year=" + request.year],
+  ].filter(Boolean);
+  if (!links.length) return null;
+  return <section className="today-panel" aria-label="Việc cần làm">
+    <h2 className="mb-1 text-base font-bold">Việc cần làm</h2>
+    <div className="divide-y divide-slate-100">{links.map(([icon, label, path]) =>
+      <Link key={path} to={path} className="flex items-center gap-3 py-3 font-semibold text-indigo-800 hover:text-indigo-600">
+        {icon}{label}<ChevronRightIcon className="ml-auto h-4 w-4 shrink-0"/>
+      </Link>)}</div>
+  </section>;
+}
+
 export default function EmployeeHome() {
   const [data, setData] = useState(null);
   const [clock, setClock] = useState(localClock);
-  const [showAll, setShowAll] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [markError, setMarkError] = useState("");
@@ -39,6 +78,7 @@ export default function EmployeeHome() {
     pending.current?.abort();
     const controller = new AbortController();
     pending.current = controller;
+    setRefreshing(true);
     const owner = getUser()?.user_id;
     try {
       const { data: result } = await api.get("/personal/today", { signal: controller.signal });
@@ -50,6 +90,7 @@ export default function EmployeeHome() {
       setData(err.response ? null : storedSchedule());
       setError("Chưa thể tải lịch mới. Hãy kiểm tra kết nối.");
     }
+    setRefreshing(false);
     setClock(localClock());
   }, []);
   useEffect(() => {
@@ -70,7 +111,8 @@ export default function EmployeeHome() {
     };
   }, [refresh]);
 
-  const { active, action, message, next, missed } = agenda(data?.shifts || [], clock);
+  const schedule = agenda(data?.shifts || [], clock);
+  const { active, action, next, missed } = schedule;
   const mark = async () => {
     if (busy || error || !action) return;
     setBusy(true);
@@ -92,57 +134,51 @@ export default function EmployeeHome() {
   };
 
   const offline = Boolean(data?.saved);
-  const upcoming = offline ? data.shifts.filter(row => row.work_date >= dateKey(clock) || row.end_time <= row.start_time) : next;
-  const request = data?.request;
+  const upcoming = offline ? data.shifts.filter(row => shiftBounds(row).end > clock) : next;
+  const time = new Date(clock).toISOString().slice(11, 16);
+  const name = data?.name?.trim().split(/\s+/).at(-1);
+  const lateId = active?.start > clock && !active.check_in ? active.schedule_id : null;
   return (
-    <div className="mx-auto max-w-5xl space-y-5 text-sm text-slate-800">
-      <header className="flex items-center justify-between gap-4">
-        <div>
-          <p className="font-semibold capitalize text-indigo-700">{shortDay(dateKey(clock))} · Giờ Việt Nam</p>
-          <h1 className="mt-1 text-2xl font-extrabold tracking-tight sm:text-3xl">
-            {data?.name ? "Chào " + data.name.split(" ").at(-1) + "!" : "Hôm nay"}
+    <div className="today-home mx-auto max-w-6xl text-sm text-slate-800">
+      <header className="mb-5 flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">
+            {name ? "Chào " + name + "!" : "Hôm nay"}
           </h1>
+          <p className="mt-1 text-slate-600 first-letter:uppercase">{fullDate.format(clock)}</p>
+          {data?.birthday && <p className="mt-1 font-semibold text-indigo-700">Chúc bạn sinh nhật vui vẻ!</p>}
         </div>
-        <button className="rounded-full bg-white p-3 shadow-sm hover:bg-indigo-50" onClick={refresh} aria-label="Cập nhật lịch"><ArrowPathIcon className="h-5 w-5"/></button>
-      </header>
-      {error && <p role="status" className="rounded-xl bg-amber-50 p-4 text-amber-900">{error}
-        {offline && " Bản chỉ đọc lưu lúc " + new Date(data.saved).toLocaleString("vi-VN")}
-        <button className="ml-2 underline" onClick={refresh}>Thử lại</button></p>}
-      {!data && !error && <div className="h-60 animate-pulse rounded-3xl bg-slate-200" role="status"><span className="sr-only">Đang tải lịch</span></div>}
-      {data && <div className="grid items-start gap-5 lg:grid-cols-[1.12fr_1fr]">
-        {!offline && <section className="space-y-3">
-          <div className="rounded-3xl bg-indigo-50 px-5 pb-5 pt-3 ring-1 ring-indigo-100 sm:px-6">
-            <div className="mb-5 flex items-center gap-3 font-semibold text-indigo-900">
-              <QQ mood={data.birthday ? "happy" : "idle"} size={56} className="shrink-0"/>
-              <div>{data.birthday && <p>Chúc bạn sinh nhật vui vẻ!</p>}<p>{message}</p></div>
-            </div>
-            <p className="font-bold text-indigo-700">{active ? active.shift_name : "Ngày nghỉ"}</p>
-            {active && <><h2 className="mt-1 text-3xl font-extrabold tabular-nums tracking-tight">{timeRange(active)}</h2>
-              <p className="mt-1 text-slate-600">{[shortDay(active.work_date), active.role_name].filter(Boolean).join(" · ")}</p></>}
-            {action && <button disabled={busy} onClick={mark} className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-700 py-3.5 text-base font-bold text-white transition hover:bg-indigo-800 active:scale-[.99] disabled:opacity-60"><ClockIcon className="h-5 w-5"/>{busy ? "Đang kiểm tra…" : action === "check_in" ? "Chấm vào" : "Chấm ra"}</button>}
-            {markError && <p role="alert" className="mt-3 text-red-700">{markError}</p>}
-            <div className="mt-5 flex flex-wrap gap-4 border-t border-indigo-200 pt-4 font-semibold text-indigo-800">
-              {active?.start > clock && !active.check_in && <Link to={"/attendance?late=15&shift=" + active.schedule_id}>Xin trễ</Link>}
-              <Link to="/shifts?swap">Đổi ca</Link><Link to="/market">Nhận / nhường ca</Link>
-            </div>
+        <div className="flex shrink-0 items-center gap-3 sm:gap-4">
+          <div className="text-right">
+            <time className="text-xl font-bold tabular-nums" dateTime={time}>
+              {time}
+            </time>
+            <p className="text-xs text-slate-500">Giờ Việt Nam</p>
           </div>
-          {request && <Link className={linkStyle} to={"/availabilityPage?month=" + request.month + "&year=" + request.year}>Đăng ký lịch rảnh tháng {request.month}/{request.year}<ArrowRightIcon className="h-4 w-4"/></Link>}
-          {data.swaps > 0 && <Link className={linkStyle} to="/shifts?swap">{data.swaps} đề nghị đổi ca đang chờ bạn</Link>}
-          {missed.length > 0 && <Link className={linkStyle} to="/attendance/history">Kiểm tra {missed.length} ca thiếu giờ vào</Link>}
-        </section>}
-        <section className="min-w-0 rounded-3xl bg-white p-5 shadow-sm">
-          <div className="flex items-center justify-between gap-2"><h2 className="text-lg font-bold">{offline ? "Lịch đã lưu" : "Ca tiếp theo"}</h2>
-            {!offline && <Link to="/shifts" className="font-semibold text-indigo-700">Mở lịch</Link>}</div>
-          {!upcoming.length && <p className="mt-4 text-slate-500">Chưa có ca sắp tới trong 60 ngày.</p>}
-          <ul className="mt-2 divide-y divide-slate-100">{upcoming.slice(0, offline || showAll ? undefined : 5).map(row =>
-            <li key={row.schedule_id} className="flex items-center justify-between gap-3 py-3">
-              <div><p className="font-bold capitalize">{shortDay(row.work_date)}</p><span className="text-slate-500">{row.shift_name}</span></div>
-              <b className="text-right tabular-nums">{timeRange(row)}</b>
-            </li>)}</ul>
-          {!offline && upcoming.length > 5 && <button className="mt-2 text-sm font-semibold text-indigo-700" onClick={() => setShowAll(!showAll)}>{showAll ? "Thu gọn" : "Xem thêm " + (upcoming.length - 5) + " ca"}</button>}
-        </section>
+          <button className="today-refresh" onClick={refresh} aria-label={refreshing ? "Đang tải lịch" : "Cập nhật lịch"}
+            disabled={refreshing || busy} title="Cập nhật lịch">
+            <ArrowPathIcon className={"h-5 w-5 " + (refreshing ? "motion-safe:animate-spin" : "")}/>
+          </button>
+        </div>
+      </header>
+      {error && <div role="status" className="mb-4 rounded-2xl bg-amber-50 px-4 py-3 text-amber-900">
+        <p>{error}</p>
+        {offline && <p>Bản chỉ đọc lưu lúc {new Date(data.saved).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}.</p>}
+        <button className="mt-1 py-2 font-bold underline" disabled={refreshing} onClick={refresh}>Thử lại</button>
       </div>}
-      {data && !offline && <DeviceTools linked={data.linked} cached={data.cached}/>}
+      {!data && !error && <div className="today-layout motion-safe:animate-pulse" role="status">
+        <span className="sr-only">Đang tải lịch</span>
+        <div className="h-64 rounded-3xl bg-indigo-50"/><div className="h-80 rounded-3xl bg-white"/>
+      </div>}
+      {data && <div className={offline ? "" : "today-layout"}>
+        {!offline && <div className="today-left">
+          <ShiftCard schedule={schedule} clock={clock} birthday={data.birthday} mark={mark} busy={busy} markError={markError}/>
+          <Shortcuts lateId={lateId}/>
+          <Reminders request={data.request} swaps={data.swaps} missed={missed.length}/>
+          <DeviceTools linked={data.linked} cached={data.cached}/>
+        </div>}
+        <WeekSchedule key={dateKey(clock)} shifts={data.shifts} clock={clock} next={upcoming} offline={offline}/>
+      </div>}
     </div>
   );
 }

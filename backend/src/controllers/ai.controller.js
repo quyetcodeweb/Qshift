@@ -30,8 +30,8 @@ export async function scheduleInputController(req, res) {
 export async function managerChatController(req, res) {
   try {
     const message = String(req.body?.message || "").trim();
-    if (!message) {
-      return res.status(400).json({ message: "message is required" });
+    if (!message || message.length > 4000) {
+      return res.status(400).json({ message: "Tin nhắn cần có từ 1 đến 4.000 ký tự." });
     }
 
     const result = await answerManagerChat({
@@ -52,11 +52,15 @@ export async function managerChatController(req, res) {
 export async function employeeChatController(req, res) {
   try {
     const message = String(req.body?.message || "").trim();
-    if (!message) {
-      return res.status(400).json({ message: "message is required" });
+    if (!message || message.length > 4000) {
+      return res.status(400).json({ message: "Tin nhắn cần có từ 1 đến 4.000 ký tự." });
     }
 
-    const result = await answerEmployeeChat({ message, user: req.user });
+    const result = await answerEmployeeChat({
+      message, user: req.user,
+      history: Array.isArray(req.body?.history) ? req.body.history.slice(-8) : [],
+      scheduleContext: req.body?.schedule_context,
+    });
     res.json(result);
   } catch (error) {
     console.error("[ai.employeeChat]", error);

@@ -3,6 +3,7 @@ import { Resolver } from "dns/promises";
 
 const OPENAI_HOST = "api.openai.com";
 const OPENAI_RESPONSES_PATH = "/v1/responses";
+const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash";
 const GEMINI_HOST = "generativelanguage.googleapis.com";
 const resolver = new Resolver();
 resolver.setServers(["1.1.1.1", "8.8.8.8"]);
@@ -102,7 +103,7 @@ async function postOpenAIJson(body) {
 }
 
 async function postGeminiJson(body, modelName) {
-  const model = modelName || process.env.GEMINI_MODEL || "gemini-2.0-flash";
+  const model = modelName || process.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL;
   return postJson({
     hostname: GEMINI_HOST,
     path: `/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(
@@ -142,7 +143,7 @@ async function callOpenAI({ system, user, schema, fallback }) {
     });
 
     if (!response.ok) {
-      console.warn("[ai.service] OpenAI request failed:", response.status, response.text);
+      console.warn("[ai.service] OpenAI request failed:", response.status);
       return withFallbackMeta(`openai_http_${response.status}`);
     }
 
@@ -182,8 +183,8 @@ async function callGemini({ system, user, schema, fallback }) {
       },
     };
     const modelsToTry = [
-      process.env.GEMINI_MODEL || "gemini-2.0-flash",
-      process.env.GEMINI_FALLBACK_MODEL || "gemini-2.0-flash",
+      process.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL,
+      process.env.GEMINI_FALLBACK_MODEL || DEFAULT_GEMINI_MODEL,
     ].filter((model, index, models) => model && models.indexOf(model) === index);
 
     let lastResponse = null;
@@ -202,7 +203,8 @@ async function callGemini({ system, user, schema, fallback }) {
         };
       }
 
-      if (![429, 500, 502, 503, 504].includes(response.status)) {
+      // A configured model may no longer be available on this endpoint.
+      if (![404, 429, 500, 502, 503, 504].includes(response.status)) {
         break;
       }
     }
@@ -210,7 +212,6 @@ async function callGemini({ system, user, schema, fallback }) {
     console.warn(
       "[ai.service] Gemini request failed:",
       lastResponse?.status,
-      lastResponse?.text,
     );
     return withFallbackMeta(`gemini_http_${lastResponse?.status || "unknown"}`);
   } catch (error) {

@@ -1,6 +1,6 @@
 import { useOutletContext } from "react-router-dom";
 import { useEffect, useState } from "react";
-import { BellIcon, CalendarDaysIcon, DevicePhoneMobileIcon } from "@heroicons/react/24/outline";
+import { BellIcon, ChevronDownIcon, CalendarDaysIcon, DevicePhoneMobileIcon } from "@heroicons/react/24/outline";
 import api, { API_URL } from "../services/api";
 
 const control = "rounded-xl bg-indigo-50 px-3 py-2.5 text-sm font-semibold text-indigo-800 hover:bg-indigo-100 active:scale-[.98] disabled:opacity-50";
@@ -9,10 +9,10 @@ const supported = "serviceWorker" in navigator && "Notification" in window && "P
 const standalone = () => window.matchMedia("(display-mode: standalone)").matches || navigator.standalone;
 function DeviceSection({ icon, title, children }) {
   const Icon = icon;
-  return <details className="group py-1">
-    <summary className="flex cursor-pointer list-none items-center gap-3 py-3 font-bold">
-      <Icon className="h-5 w-5 text-indigo-700"/>{title}
-      <span className="ml-auto text-lg text-slate-400 group-open:rotate-45">+</span>
+  return <details className="group">
+    <summary className="flex cursor-pointer list-none items-center gap-3 py-3.5 font-semibold">
+      <Icon className="h-5 w-5 shrink-0 text-indigo-700"/>{title}
+      <ChevronDownIcon className="ml-auto h-4 w-4 shrink-0 text-slate-500 motion-safe:transition-transform group-open:rotate-180"/>
     </summary>
     <div className="space-y-3 pb-4 leading-6 text-slate-600 sm:pl-8">{children}</div>
   </details>;
@@ -104,7 +104,8 @@ export default function DeviceTools({ linked, cached }) {
     setStatus({ key: status.key });
     return "Đã tắt thông báo trên thiết bị này.";
   }
-  return <section id="device" className="divide-y divide-slate-100 rounded-3xl bg-white px-5 py-2 shadow-sm">
+  return <section id="device" className="today-panel divide-y divide-slate-100">
+    <h2 className="pb-3 text-base font-bold">Tiện ích cá nhân</h2>
     <DeviceSection icon={DevicePhoneMobileIcon} title={installed ? "Qshift trên thiết bị" : "Cài Qshift và xem lịch ngoại tuyến"}>
       {!installed && (prompt ? <button className={control} onClick={() => perform(async () => {
         await prompt.prompt(); await prompt.userChoice; window.qshiftInstall = null; setPrompt(null);
@@ -130,8 +131,8 @@ export default function DeviceTools({ linked, cached }) {
           {status.minutes && <button className={secondary} disabled={busy} onClick={() => perform(disable)}>Tắt trên thiết bị này</button>}
         </div>}
     </DeviceSection>
-    <DeviceSection icon={CalendarDaysIcon} title="Đồng bộ Google Calendar và Apple Calendar">
-      <p>Đăng ký lịch bằng URL trong ứng dụng lịch để nhận các ca đã công bố từ 30 ngày trước đến 365 ngày tới. Đồng bộ một chiều, tốc độ cập nhật tùy ứng dụng lịch.</p>
+    <DeviceSection icon={CalendarDaysIcon} title="Đồng bộ lịch cá nhân">
+      <p>Đăng ký bằng URL trong Google Calendar hoặc Apple Calendar để nhận các ca đã công bố từ 30 ngày trước đến 365 ngày tới. Đồng bộ một chiều, tốc độ cập nhật tùy ứng dụng lịch.</p>
       <p className="font-semibold">Ai có liên kết đều xem được ca của bạn. Chỉ thêm vào lịch riêng.</p>
       {feed && <div className="flex flex-wrap gap-2">
         <input className="min-w-0 flex-1 rounded-lg border p-2" aria-label="Liên kết lịch cá nhân" readOnly value={feed} onFocus={e => e.target.select()}/>

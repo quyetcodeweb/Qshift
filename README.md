@@ -34,6 +34,19 @@ Mở [Qshift](http://localhost:5173). Khi chạy trên máy, frontend dùng
 `http://localhost:5000` nếu không có `VITE_API_URL`. Kiểm tra biến này nếu
 frontend đang trỏ đến một máy chủ khác.
 
+## Trò chuyện với QQ
+
+Đặt `AI_PROVIDER=gemini` và `GEMINI_API_KEY`, hoặc `AI_PROVIDER=openai` và
+`OPENAI_API_KEY` trong môi trường backend. Khởi động lại backend sau khi đổi
+cấu hình. Với Gemini, có thể đặt `GEMINI_FALLBACK_MODEL` khác `GEMINI_MODEL`
+để QQ thử mô hình thứ hai khi mô hình chính trả lỗi 404, 429 hoặc một số lỗi máy chủ.
+
+Khi trò chuyện thông thường, QQ gửi tin nhắn, giờ Việt Nam và phần hội thoại
+liên quan trong tối đa 4 lượt hỏi đáp gần nhất đến dịch vụ AI. Luồng này bỏ qua
+các lượt tra cứu nghiệp vụ. Qshift giữ hội thoại trong bộ nhớ của trang.
+Chọn **Tạo cuộc trò chuyện mới** để xóa ngữ cảnh trên giao diện. Khi dịch vụ AI
+không khả dụng, QQ vẫn trả lời được một số câu đơn giản và tra cứu lịch cá nhân.
+
 ## Kiểm thử
 
 Xem [kết quả kiểm thử 16 tổ hợp xếp lịch](docs/kiem-thu-xep-lich.md) để chọn chế độ phù hợp.

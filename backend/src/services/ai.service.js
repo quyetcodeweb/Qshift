@@ -3,6 +3,7 @@ import { answerScheduleQuestion, fold } from "./scheduleChat.service.js";
 import { assistPreview } from "./previewAssistant.service.js";
 import { inputSchema, localScheduleInput, validateScheduleInput } from "./scheduleInput.service.js";
 import { vietnamDateTimeParts } from "./chatUtils.js";
+import { answerConversation, chatHistory, isConversationRequest, isWorkQuestion } from "./qqConversation.service.js";
 import { callAI } from "./aiProvider.service.js";
 import { getManagerTasks, getRequesterContext, buildContextSummary, getOperationalContext, getScheduleContext } from "./managerContext.service.js";
 import { buildChatFallback, buildDataReasoningFallback, shouldUseImmediateLocalAnswer } from "./managerAnswers.service.js";
@@ -79,18 +80,17 @@ export async function answerManagerChat({
   user,
 }) {
   const now = vietnamDateTimeParts();
-  const casual = fold(message).replace(/[^a-z0-9]+/g, " ").trim();
-  if (/^(?:e |xin |qq )?(?:chao|hi|hello|alo|hey|qq oi|cam on|thanks)(?: qq| ban| nhe| nha| oi)*$/.test(casual)) {
-    return {
-      answer: /cam on|thanks/.test(casual) ? "Rất vui được giúp bạn!" : "Chào bạn! Mình là QQ. Bạn muốn xem lịch hay tìm người thay ca?",
-      actions: [{ type: "ask", label: "Ai làm hôm nay?", prompt: "Ai làm hôm nay?" },
-        { type: "schedule", label: "Xếp lịch cùng QQ" }],
-    };
-  }
+  if (isConversationRequest(message)) return answerConversation({ message, history, now });
+  const text = fold(message).replace(/[^a-z0-9]+/g, " ").trim();
+  const workHistory = chatHistory(history, false);
+  const operationalQuestion = isWorkQuestion(message) ||
+    /\b(hom nay co gi|can xu ly|can giai quyet|viec can lam|can duyet|phe duyet|ho so|tai khoan|vai tro|tong hop|qua tai|vang mat|so dien thoai|email|xoa|nghi phep|cong viec hom nay|doanh thu|danh sach|nhieu nhat|it nhat|ai tre|ai di muon|ai chua|ai dang|cong thang)\b/.test(text) ||
+    (history.at(-1)?.conversation === false && /^(con|the|vay|chi tiet|tom tat|bao nhieu|ai|nhung ai|cho toi xem|loc|tiep tuc)\b/.test(text));
   const scheduleAnswer = await answerScheduleQuestion({
     message, today: now.date, time: now.time, previous: scheduleContext,
   });
   if (scheduleAnswer) return scheduleAnswer;
+  if (!operationalQuestion) return answerConversation({ message, history, now });
   const context = await getScheduleContext({
     month: month && month !== "all" ? month : Number(now.date.slice(5, 7)),
     year: year && year !== "all" ? year : Number(now.date.slice(0, 4)),
@@ -132,7 +132,7 @@ export async function answerManagerChat({
 
   return hideProviderDetails(await answerWithQQTools({
     message,
-    history,
+    history: workHistory,
     compactContext,
     fallback,
   }));
