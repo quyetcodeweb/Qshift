@@ -190,14 +190,24 @@ button.qs-add {
   display: grid;
   place-items: center;
   flex: 0 0 44px;
+  width: 44px;
   height: 44px;
-  border: 1px solid #a3e635;
-  border-radius: 10px;
-  color: #21480d;
-  background: #bef264;
+  border: 1px solid var(--qs-add-line, #c7d2fe);
+  border-radius: var(--qs-radius-control);
+  color: var(--qs-add-ink, var(--qs-primary-hover));
+  background: var(--qs-primary-soft);
 }
-button.qs-add:hover { background: #a3e635; }
-button.qs-add:active { background: #84cc16; }
+html[data-theme="dark"] button.qs-add {
+  --qs-add-line: #535c9a;
+  --qs-add-ink: #c7d2fe;
+  --qs-add-hover: #393f77;
+}
+button.qs-add:hover { background: var(--qs-add-hover, #e0e7ff); border-color: var(--qs-focus); }
+button.qs-add:active { background: var(--qs-primary-hover); border-color: var(--qs-primary-hover); color: white; }
+@media (prefers-reduced-motion: no-preference) {
+  button.qs-add { transition: background-color .18s, border-color .18s, color .18s, transform .18s; }
+  button.qs-add:active { transform: scale(.95); }
+}
 .qs-list {
   min-width: 0;
   max-width: 100%;

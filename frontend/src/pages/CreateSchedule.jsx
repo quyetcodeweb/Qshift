@@ -757,7 +757,7 @@ export default function CreateSchedule() {
 
       <div className="grid gap-5 xl:grid-cols-[minmax(0,2fr)_minmax(320px,1fr)]">
         <Card className="min-w-0 rounded-md border border-gray-200 bg-white shadow-sm">
-          <div className="flex flex-col gap-4 border-b border-gray-100 p-4 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex items-center justify-between gap-4 border-b border-gray-100 p-4">
             <div>
               <Typography variant="h6" className="font-bold text-gray-950">
                 Danh sách ca đã xếp

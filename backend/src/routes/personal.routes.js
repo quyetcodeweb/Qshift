@@ -6,6 +6,7 @@ import { createHash, randomBytes } from "node:crypto";
 import db from "../config/db.js";
 import { verifyToken, verifyEmployee } from "../middlewares/auth.middleware.js";
 import { calendarFile, personalShifts } from "../services/personalSchedule.service.js";
+import { readRange, removeSubscription, resolveSubscription, saveSubscription, subscriptions } from "../services/calendarSubscription.js";
 import { getMyActiveFillRequest } from "../services/availability.service.js";
 
 const router = express.Router();
@@ -15,12 +16,20 @@ router.use((_req, res, next) => {
   next();
 });
 
-async function sendCalendar(res, userId) {
-  const rows = await personalShifts(userId, 30, 365);
+async function sendCalendar(res, userId, range = { daysBack: 30, daysAhead: 365 }) {
+  const rows = await personalShifts(userId, range);
+  res.set("Referrer-Policy", "no-referrer");
+  res.set("X-Robots-Tag", "noindex, nofollow");
   res.type("text/calendar").send(calendarFile(rows, userId));
 }
 
 router.get("/feed/:token", async (req, res) => {
+  if (req.params.token.endsWith(".ics")) {
+    const subscription = await resolveSubscription(req.params.token);
+    if (!subscription) return res.sendStatus(404);
+    return sendCalendar(res, subscription.userId, subscription);
+  }
+  // Keep pre-existing rolling subscriptions working until their owner revokes them.
   const { rows } = await db.query(
     "SELECT user_id FROM personal_calendars JOIN users USING(user_id) WHERE digest=$1 AND status AND role='EMPLOYEE'",
     [digest(req.params.token)]);
@@ -71,7 +80,21 @@ router.delete("/push", async (req, res) => {
   await db.query("DELETE FROM push_devices WHERE user_id=$1 AND endpoint=$2", [req.user.user_id,req.body.endpoint]);
   res.sendStatus(204);
 });
-router.get("/calendar.ics", (req, res) => sendCalendar(res, req.user.user_id));
+router.get("/calendar.ics", (req, res) => {
+  const range = Object.keys(req.query).length ? readRange(req.query) : undefined;
+  res.attachment("Qshift.ics");
+  return sendCalendar(res, req.user.user_id, range);
+});
+router.get("/calendar/links", async (req, res) => {
+  res.json(await subscriptions(req.user.user_id));
+});
+router.put("/calendar/links/:purpose", async (req, res) => {
+  res.json(await saveSubscription(req.user.user_id, req.params.purpose, req.body));
+});
+router.delete("/calendar/links/:purpose", async (req, res) => {
+  await removeSubscription(req.user.user_id, req.params.purpose);
+  res.sendStatus(204);
+});
 router.post("/calendar", async (req, res) => {
   const token = randomBytes(32).toString("base64url");
   await db.query("INSERT INTO personal_calendars(user_id,digest) VALUES ($1,$2) " +

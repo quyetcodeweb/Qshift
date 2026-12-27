@@ -59,7 +59,7 @@ test("Qshift API with an isolated PostgreSQL schema", async t => {
   await client.query("UPDATE market_policy SET require_review=true");
   await applySchema(client);
   assert.deepEqual((await client.query("SELECT version FROM qshift_migrations ORDER BY version"))
-    .rows.map((row) => row.version), [1, 2, 3, 4, 5, 6]);
+    .rows.map((row) => row.version), [1, 2, 3, 4, 5, 6, 7]);
 
   // All requests use the outer transaction, including API transactions via savepoints.
   const commands = { BEGIN: "SAVEPOINT api", COMMIT: "RELEASE SAVEPOINT api", ROLLBACK: "ROLLBACK TO SAVEPOINT api" };
@@ -438,6 +438,54 @@ test("Qshift API with an isolated PostgreSQL schema", async t => {
   const home = await api("/personal/today","GET",undefined,alice);
   assert.equal(home.shifts.length,1);
   assert.equal(home.shifts[0].work_date,work_date);
+  await t.test("calendar range, subscription refresh, sharing and independent revocation", async () => {
+    const links = "/personal/calendar/links";
+    const range = { from: work_date, to: work_date };
+    const other = { from: date(2), to: date(2) };
+    await api(links, "GET", undefined, admin, 403);
+    await api(links + "/invalid", "PUT", range, alice, 400);
+    for (const bad of [{}, { from: date(2), to: work_date }, { from: "2027-02-29", to: "2027-03-01" }]) {
+      await api(links + "/share", "PUT", bad, alice, 400);
+    }
+    const personal = await api(links + "/personal", "PUT", range, alice);
+    const share = await api(links + "/share", "PUT", range, alice);
+    assert.notEqual(share.path, personal.path);
+    assert.ok(share.path.endsWith(".ics"));
+    assert.deepEqual(await api(links, "GET", undefined, alice), { personal, share });
+    assert.deepEqual(await api(links, "GET", undefined, bob), {});
+    const load = link => fetch(base + link.path);
+    const event = await load(personal);
+    assert.match(event.headers.get("content-type"), /text\/calendar/);
+    const calendar = await event.text();
+    assert.match(calendar, /BEGIN:VEVENT/);
+    assert.match(calendar, /DTEND:/);
+    assert.equal((calendar.match(/BEGIN:VEVENT/g) || []).length, 1);
+    assert.ok(!calendar.includes(a.name));
+    assert.equal(await (await load(share)).text(), calendar);
+    const invalid = share.path.replace(/.(?=\.ics$)/, x => x === "a" ? "b" : "a");
+    assert.equal((await fetch(base + invalid)).status, 404);
+    const download = dates => fetch(base + "/personal/calendar.ics?" + new URLSearchParams(dates),
+      { headers: { Authorization: "Bearer " + alice } });
+    assert.equal(await (await download(range)).text(), calendar);
+    assert.equal((await download({ from: work_date })).status, 400);
+    assert.doesNotMatch(await (await download(other)).text(), /BEGIN:VEVENT/);
+    const updated = await api(links + "/personal", "PUT", other, alice);
+    assert.equal(updated.path, personal.path);
+    assert.doesNotMatch(await (await load(personal)).text(), /BEGIN:VEVENT/);
+    assert.equal(await (await load(share)).text(), calendar);
+    const replacement = await api(links + "/share", "PUT", other, alice);
+    assert.equal((await load(share)).status, 404);
+    assert.doesNotMatch(await (await fetch(base + replacement.path + "?" + new URLSearchParams(range))).text(), /BEGIN:VEVENT/);
+    const revoke = (purpose, token) => fetch(base + links + "/" + purpose,
+      { method: "DELETE", headers: { Authorization: "Bearer " + token } });
+    await revoke("share", bob);
+    assert.equal((await load(replacement)).status, 200);
+    await revoke("share", alice);
+    assert.equal((await load(replacement)).status, 404);
+    assert.equal((await load(personal)).status, 200);
+    await revoke("personal", alice);
+    assert.equal((await load(personal)).status, 404);
+  });
   const feed = await api("/personal/calendar","POST",{},alice);
   const readFeed = () => fetch(base + feed.path);
   const file = await (await readFeed()).text();

@@ -141,11 +141,18 @@ migration lúc khởi động. Triển khai frontend và backend cùng phiên b�
   gồm ca qua đêm và tối đa 60 ngày tới. Bản này có thể cũ và không thay thế lịch đã cập nhật.
   Đăng xuất xóa bản lịch. Không lưu toàn bộ phản hồi API vào bộ nhớ đệm của service worker.
   Khi chạy dev có thể đặt `VITE_ENABLE_PWA=true` trong `frontend/.env.local` để thử service worker.
-- **Đồng bộ lịch** vào Hôm nay → Đồng bộ Google Calendar và Apple Calendar → Tạo liên kết riêng.
-  Dán URL vào tính năng đăng ký lịch bằng URL của ứng dụng lịch. Liên kết chỉ đọc được lịch đã
-  công bố của tài khoản, từ 30 ngày trước đến 365 ngày tới. Mỗi lần tạo lại sẽ thu hồi liên kết cũ.
-  Ai có URL đều có thể xem ca, nên tránh lưu URL vào log và thu hồi khi không dùng nữa.
-  Tệp .ics tải xuống chỉ là bản sao một lần. Việc làm mới liên kết do ứng dụng lịch quyết định.
+- **Đồng bộ lịch cá nhân** trong Hôm nay → Tiện ích cá nhân. Chọn khoảng ngày và ứng dụng,
+  nhấn Đồng bộ rồi xác nhận đăng ký. Các ca đã công bố được tính theo ngày bắt đầu, gồm cả
+  hai đầu mốc. Đổi khoảng ngày giữ nguyên đăng ký cá nhân trên các máy dùng cùng liên kết.
+  Ứng dụng lịch quyết định thời điểm làm mới. Apple Calendar hỗ trợ đăng ký từ liên kết.
+  Google Calendar yêu cầu mở bằng trình duyệt máy tính, sau đó xem lịch trên điện thoại
+  dùng cùng tài khoản Google. Có thể tải .ics để nhập bản sao một lần.
+- **Chia sẻ lịch bằng URL** tạo một liên kết chỉ đọc, độc lập với lịch cá nhân. Chọn
+  khoảng ngày trước khi tạo. Thay URL hoặc thu hồi sẽ dừng cập nhật từ liên kết cũ.
+  Người nhận có thể giữ các ca đã tải. Giữ kín URL và tránh ghi vào log.
+  Áp dụng migration 007 trước khi triển khai. Các URL mới dùng chữ ký gắn với
+  `JWT_SECRET`. Nếu đổi khóa, cần đăng ký lại và gửi lại URL. Liên kết được tạo trước
+  migration vẫn dùng khoảng 30 ngày trước đến 365 ngày tới cho đến khi được thu hồi riêng.
 
 ### Thông báo đẩy
 

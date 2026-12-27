@@ -2,15 +2,16 @@ import { toggleTheme, useNightMode } from "../utils/theme";
 import { pushCategories } from "../utils/pushCategories";
 import { useEffect, useState } from "react";
 import { BellIcon, ChevronDownIcon, CalendarDaysIcon, DevicePhoneMobileIcon } from "@heroicons/react/24/outline";
-import api, { API_URL } from "../services/api";
+import api from "../services/api";
+import PersonalCalendar from "./PersonalCalendar";
 
 const control = "rounded-xl bg-indigo-50 px-3 py-2.5 text-sm font-semibold text-indigo-800 hover:bg-indigo-100 active:scale-[.98] disabled:opacity-50";
 const secondary = "px-2 py-2 text-sm font-semibold text-slate-600 underline underline-offset-4";
 const supported = "serviceWorker" in navigator && "Notification" in window && "PushManager" in window;
 const standalone = () => window.matchMedia("(display-mode: standalone)").matches || navigator.standalone;
-function DeviceSection({ icon, title, children }) {
+function DeviceSection({ icon, title, children, onToggle }) {
   const Icon = icon;
-  return <details className="group">
+  return <details className="group" onToggle={onToggle}>
     <summary className="flex cursor-pointer list-none items-center gap-3 py-3.5 font-semibold">
       <Icon className="h-5 w-5 shrink-0 text-indigo-700"/>{title}
       <ChevronDownIcon className="ml-auto h-4 w-4 shrink-0 text-slate-500 motion-safe:transition-transform group-open:rotate-180"/>
@@ -23,8 +24,8 @@ export default function DeviceTools({ linked, cached }) {
   const dark = useNightMode();
   const [prompt, setPrompt] = useState(window.qshiftInstall);
   const [installed, setInstalled] = useState(standalone);
-  const [feed, setFeed] = useState("");
-  const [active, setActive] = useState(linked);
+  const [showCalendar, setShowCalendar] = useState(false);
+  const [legacyRevoked, setLegacyRevoked] = useState(false);
   const [status, setStatus] = useState(null);
   const muted = pushCategories.filter(([key]) => status?.policy?.[key] === false);
   const reminder = status?.policy?.reminder !== false;
@@ -64,30 +65,6 @@ export default function DeviceTools({ linked, cached }) {
     try { setNote(await fn() || ""); }
     catch (err) { setNote(err.response?.data?.message || "Không thực hiện được. Kiểm tra kết nối và quyền của trình duyệt."); }
     finally { setBusy(false); }
-  }
-  async function createLink() {
-    if (active && !await window.appConfirm({ title: "Tạo lại liên kết?", message: "Liên kết cũ sẽ ngừng cập nhật trên mọi thiết bị." })) return;
-    const { data } = await api.post("/personal/calendar");
-    setFeed(new URL(API_URL + data.path, location.origin).href);
-    setActive(true);
-    return "Sao chép liên kết ngay. Khi rời trang, bạn cần tạo lại nếu muốn xem liên kết.";
-  }
-  async function revoke() {
-    if (!await window.appConfirm({ title: "Thu hồi liên kết lịch?", message: "Ứng dụng lịch đã đăng ký sẽ ngừng nhận cập nhật. Các bản đã nhập vẫn nằm trên thiết bị." })) return;
-    await api.delete("/personal/calendar");
-    setFeed("");
-    setActive(false);
-    return "Đã thu hồi liên kết.";
-  }
-  async function download() {
-    const { data } = await api.get("/personal/calendar.ics", { responseType: "blob" });
-    const url = URL.createObjectURL(data);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "Qshift.ics";
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 30000);
-    return "Tệp chỉ chứa lịch tại thời điểm tải.";
   }
   async function enable() {
     if (await Notification.requestPermission() !== "granted") return "Hãy cho phép thông báo trong cài đặt của trang.";
@@ -137,20 +114,9 @@ export default function DeviceTools({ linked, cached }) {
           {status.minutes && <button className={secondary} disabled={busy} onClick={() => perform(disable)}>Tắt trên thiết bị này</button>}
         </div>}
     </DeviceSection>
-    <DeviceSection icon={CalendarDaysIcon} title="Đồng bộ lịch cá nhân">
-      <p>Đăng ký bằng URL trong Google Calendar hoặc Apple Calendar để nhận các ca đã công bố từ 30 ngày trước đến 365 ngày tới. Đồng bộ một chiều, tốc độ cập nhật tùy ứng dụng lịch.</p>
-      <p className="font-semibold">Ai có liên kết đều xem được ca của bạn. Chỉ thêm vào lịch riêng.</p>
-      {feed && <div className="flex flex-wrap gap-2">
-        <input className="min-w-0 flex-1 rounded-lg border p-2" aria-label="Liên kết lịch cá nhân" readOnly value={feed} onFocus={e => e.target.select()}/>
-        <button className={control} onClick={() => perform(async () => {
-          await navigator.clipboard.writeText(feed); return "Đã sao chép liên kết.";
-        })}>Sao chép</button>
-      </div>}
-      <div className="flex flex-wrap items-center gap-2">
-        <button disabled={busy} className={control} onClick={() => perform(createLink)}>{active ? "Tạo lại liên kết" : "Tạo liên kết riêng"}</button>
-        <button disabled={busy} className={control} onClick={() => perform(download)}>Tải tệp .ics</button>
-        {active && <button disabled={busy} className={secondary} onClick={() => perform(revoke)}>Thu hồi</button>}
-      </div>
+    <DeviceSection icon={CalendarDaysIcon} title="Đồng bộ lịch cá nhân"
+      onToggle={event => setShowCalendar(event.currentTarget.open)}>
+      {showCalendar && <PersonalCalendar legacy={linked && !legacyRevoked} onRevokeLegacy={() => setLegacyRevoked(true)}/>}
     </DeviceSection>
     {note && <p role="status" className="py-3 font-semibold text-indigo-800">{note}</p>}
   </section>;
