@@ -153,6 +153,10 @@ function hexToRgb(hex) {
   };
 }
 
+function toneStyle(tone) {
+  return { "--shift-bg": tone.background, "--shift-text": tone.text, "--shift-dot": tone.dot };
+}
+
 function shiftTone(schedule) {
   const color = normalizeColor(schedule.color);
   const rgb = hexToRgb(color);
@@ -303,10 +307,10 @@ function ScheduleTag({
       onClick={() => {
         if (isOtherEmployee) onSelectSwap(schedule);
       }}
-      className={`group relative z-0 w-full rounded-md border-l-4 ${border} px-2 py-1.5 text-left text-[11px] font-bold shadow-sm transition hover:z-[1000] hover:-translate-y-0.5 hover:shadow-md ${
+      className={`qs-shift-tone group relative z-0 w-full rounded-md border-l-4 ${border} px-2 py-1.5 text-left text-[11px] font-bold shadow-sm transition hover:z-[1000] hover:-translate-y-0.5 hover:shadow-md ${
         isOtherEmployee ? "cursor-pointer" : "cursor-default"
       }`}
-      style={{ backgroundColor: tone.background, color: tone.text }}
+      style={toneStyle(tone)}
     >
       <span className="flex min-w-0 items-center gap-1.5">
         <span
@@ -356,8 +360,8 @@ function NoteTag({ note }) {
     <button
       type="button"
       title={note.title}
-      className="group relative z-0 w-full rounded-md px-2 py-1.5 text-left text-[11px] font-black shadow-sm transition hover:z-[1000] hover:-translate-y-0.5 hover:shadow-md focus:z-[1000]"
-      style={{ backgroundColor: tone.background, color: tone.text }}
+      className="qs-shift-tone group relative z-0 w-full rounded-md px-2 py-1.5 text-left text-[11px] font-black shadow-sm transition hover:z-[1000] hover:-translate-y-0.5 hover:shadow-md focus:z-[1000]"
+      style={toneStyle(tone)}
     >
       <span className="flex min-w-0 items-center gap-1.5">
         <span
@@ -391,8 +395,8 @@ function SupplementalTag({ request, role, onAccept, onDelete }) {
         <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-orange-500" />
         <span className="min-w-0 truncate">{label}</span>
         <span
-          className="ml-auto max-w-[45%] shrink-0 truncate rounded px-1.5 py-0.5 text-[10px] font-black"
-          style={{ backgroundColor: tone.background, color: tone.text }}
+          className="qs-shift-tone ml-auto max-w-[45%] shrink-0 truncate rounded px-1.5 py-0.5 text-[10px] font-black"
+          style={toneStyle(tone)}
         >
           {request.shift_name}
         </span>

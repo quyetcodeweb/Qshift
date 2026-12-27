@@ -160,9 +160,9 @@ function SolidButton({ children, onClick, disabled, active = true }) {
       onClick={onClick}
       disabled={disabled}
       style={{
-        backgroundColor: active ? "var(--qs-primary)" : "#ffffff",
-        color: active ? "#ffffff" : "#334155",
-        borderColor: active ? "var(--qs-primary)" : "#cbd5e1",
+        backgroundColor: active ? "var(--qs-primary)" : "var(--qs-surface)",
+        color: active ? "#ffffff" : "var(--qs-text)",
+        borderColor: active ? "var(--qs-primary)" : "var(--qs-border-strong)",
       }}
       className="inline-flex h-11 items-center justify-center gap-2 rounded-xl border px-4 text-sm font-black transition hover:-translate-y-0.5 hover:opacity-90 disabled:opacity-60"
     >
@@ -600,7 +600,7 @@ export default function StatisticsPage() {
               onClick={() => setActiveView(view.key)}
               style={{
                 backgroundColor: activeView === view.key ? "var(--qs-primary)" : "transparent",
-                color: activeView === view.key ? "#ffffff" : "#475569",
+                color: activeView === view.key ? "#ffffff" : "var(--qs-text-muted)",
                 borderColor: activeView === view.key ? "var(--qs-primary)" : "transparent",
               }}
               className="inline-flex h-10 shrink-0 items-center gap-2 rounded-xl border px-3 text-sm font-black transition hover:opacity-90"

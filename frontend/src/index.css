@@ -16,10 +16,61 @@
   --qs-primary-hover: #4338ca;
   --qs-primary-soft: #eef2ff;
   --qs-focus: var(--qs-primary);
+  --qs-grid-line: #e5e7eb;
+  --qs-chart-ink: #111827;
+  --qs-missing-background: black;
+  --qs-export-header: #e7e6e6;
+  --qs-export-grid: black;
   --qs-radius-control: 0.5rem;
   --qs-radius-card: 0.75rem;
   --qs-radius-dialog: 0.875rem;
   --qs-shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px rgba(15, 23, 42, 0.04);
+}
+
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --qs-canvas: #101827;
+  --qs-surface: #192437;
+  --qs-surface-subtle: #202d42;
+  --qs-border: #374861;
+  --qs-border-strong: #526580;
+  --qs-text: #f1f5f9;
+  --qs-text-muted: #c0cce0;
+  --qs-text-subtle: #aabad2;
+  --qs-primary-soft: #292d56;
+  --qs-focus: #a5b4fc;
+  --qs-grid-line: #3b4b61;
+  --qs-chart-ink: #e2e8f0;
+  --qs-missing-background: #526580;
+  --qs-export-header: #2c3d54;
+  --qs-export-grid: #60728e;
+  --qs-shadow-card: 0 2px 4px #02061733, 0 8px 24px #02061726;
+}
+
+@layer base {
+  :where(html[data-theme="dark"]) *, :where(html[data-theme="dark"]) *::before,
+  :where(html[data-theme="dark"]) *::after { border-color: var(--qs-border); }
+}
+html[data-theme="dark"] .qs-shift-tone {
+  background-color: color-mix(in srgb, var(--shift-dot) 21%, var(--qs-surface));
+  color: color-mix(in srgb, var(--shift-dot) 28%, white);
+}
+.qs-shift-tone { color: var(--shift-text); background-color: var(--shift-bg); }
+html[data-theme="dark"] :where(input, select, textarea) { color-scheme: dark; }
+html[data-theme="dark"] option { background: var(--qs-surface); color: var(--qs-text); }
+html[data-theme="dark"] :is(.qs-overlay, [data-floating-ui-portal] .fixed:has(> [data-qs-dialog="panel"])) {
+  background-color: rgb(2 6 23 / 66%);
+}
+html[data-theme="dark"] .qs-button--secondary {
+  background: var(--qs-surface);
+  color: var(--qs-text);
+  border-color: var(--qs-border-strong);
+}
+html[data-theme="dark"] .qs-button--secondary:hover { background: var(--qs-surface-subtle); }
+html[data-theme="dark"] .qs-button:disabled { background: var(--qs-border); color: var(--qs-text-muted); }
+html[data-theme="dark"] .qs-button--danger { background: #4f202c; color: #feb2b9; border-color: #863647; }
+html[data-theme="dark"] :is(.qs-list,.qs-menu,.overflow-auto,.overflow-y-auto,[role="listbox"],[data-qs-dialog="body"]) {
+  scrollbar-color: #526580 transparent;
 }
 
 html {
@@ -110,11 +161,11 @@ button:focus-visible, a:focus-visible { outline: 3px solid var(--qs-focus); outl
 @keyframes requestSelectionIn {
   from {
     transform: scale(0.992);
-    background-color: rgb(255 255 255);
+    background-color: var(--qs-surface);
   }
   to {
     transform: scale(1);
-    background-color: rgb(254 242 242);
+    background-color: rgb(var(--surface-red-50, 254 242 242));
   }
 }
 

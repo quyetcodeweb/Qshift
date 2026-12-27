@@ -481,7 +481,7 @@ function LineChart({ data, visibleSeries }) {
                 x2={width - padding.right}
                 y1={lineY}
                 y2={lineY}
-                stroke="#e5e7eb"
+                stroke="var(--qs-grid-line)"
               />
               <text
                 x={padding.left - 12}
@@ -513,7 +513,7 @@ function LineChart({ data, visibleSeries }) {
           <path d={path("leave")} fill="none" stroke="#dc2626" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
         )}
         {visibleSeries.has("missing") && (
-          <path d={path("missing")} fill="none" stroke="#111827" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+          <path d={path("missing")} fill="none" stroke="var(--qs-chart-ink)" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
         )}
         {data.map((item, index) => (
           <g key={`${item.label}-${index}`}>
@@ -521,7 +521,7 @@ function LineChart({ data, visibleSeries }) {
             {visibleSeries.has("completed") && <circle cx={x(index)} cy={y(item.completed)} r="3.5" fill="#16a34a" />}
             {visibleSeries.has("late") && <circle cx={x(index)} cy={y(item.late)} r="3.5" fill="#f97316" />}
             {visibleSeries.has("leave") && <circle cx={x(index)} cy={y(item.leave)} r="3.5" fill="#dc2626" />}
-            {visibleSeries.has("missing") && <circle cx={x(index)} cy={y(item.missing)} r="3.5" fill="#111827" />}
+            {visibleSeries.has("missing") && <circle cx={x(index)} cy={y(item.missing)} r="3.5" fill="var(--qs-chart-ink)" />}
             <text
               x={x(index)}
               y={height - 18}
@@ -558,7 +558,7 @@ function DonutChart({ data }) {
           cy="60"
           r="42"
           fill="none"
-          stroke="#e5e7eb"
+          stroke="var(--qs-grid-line)"
           strokeWidth="18"
         />
         {data.map((item, index) => {
@@ -1336,7 +1336,7 @@ export default function Dashboard() {
               type="button"
               aria-pressed={visibleSeries.has("missing")}
               onClick={() => toggleSeries("missing")}
-              className={`rounded-md bg-black px-1 py-0.5 text-white transition sm:px-3 sm:py-2 ${visibleSeries.has("missing") ? "ring-1 ring-slate-400" : "opacity-35"}`}
+              className={`rounded-md bg-[var(--qs-missing-background)] px-1 py-0.5 text-white transition sm:px-3 sm:py-2 ${visibleSeries.has("missing") ? "ring-1 ring-slate-400" : "opacity-35"}`}
             >
               Chưa chấm công: {formatNumber(totals.missingCount)}
             </button>
@@ -1373,7 +1373,7 @@ export default function Dashboard() {
               Nghỉ phép
             </span>
             <span className={`flex items-center gap-2 ${visibleSeries.has("missing") ? "" : "opacity-35"}`}>
-              <span className="h-2.5 w-2.5 rounded-full bg-black" />
+              <span className="h-2.5 w-2.5 rounded-full bg-[var(--qs-missing-background)]" />
               Chưa chấm công
             </span>
           </div>

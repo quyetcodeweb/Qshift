@@ -1,3 +1,4 @@
+import ThemeSwitch from "./ThemeSwitch";
 import { PopupOverlay, PopupPanel } from "./Popup";
 import { useEffect, useState } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
@@ -224,25 +225,28 @@ export default function Sidebar({
       className="flex h-dvh w-72 shrink-0 flex-col border-r border-slate-200 bg-white px-4 py-5"
       aria-label="Điều hướng chính"
     >
-      <div className="flex items-center justify-between px-2 py-2">
-        <Link to="/" className="flex items-center gap-3 rounded-lg focus:outline-none">
+      <div className="flex items-center justify-between gap-1 px-1 py-2">
+        <Link to="/" className="flex items-center gap-2 rounded-lg">
           <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-600 text-lg font-bold text-white shadow-sm">
             Q
           </span>
           <span className="text-lg font-bold tracking-tight text-slate-950">QShift</span>
         </Link>
-        <Link
-          to={NOTIFICATIONS_ITEM.to}
-          className="relative flex h-11 w-11 items-center justify-center rounded-xl text-slate-600 transition hover:bg-slate-100 hover:text-slate-950"
-          aria-label="Mở thông báo"
-        >
-          <BellIcon className="h-5 w-5" />
-          {notificationCount > 0 && (
-            <span className="absolute right-1.5 top-1.5 min-w-2 rounded-full bg-rose-500 px-1 text-center text-[10px] font-bold leading-4 text-white">
-              {notificationCount > 99 ? "99+" : notificationCount}
-            </span>
-          )}
-        </Link>
+        <div className="flex items-center gap-1">
+          <ThemeSwitch />
+          <Link
+            to={NOTIFICATIONS_ITEM.to}
+            className="relative flex h-11 w-11 items-center justify-center rounded-xl text-slate-600 transition hover:bg-slate-100 hover:text-slate-950"
+            aria-label="Mở thông báo"
+          >
+            <BellIcon className="h-5 w-5" />
+            {notificationCount > 0 && (
+              <span className="absolute right-1.5 top-1.5 min-w-2 rounded-full bg-rose-500 px-1 text-center text-[10px] font-bold leading-4 text-white">
+                {notificationCount > 99 ? "99+" : notificationCount}
+              </span>
+            )}
+          </Link>
+        </div>
       </div>
 
       <div className="mt-5 flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3">

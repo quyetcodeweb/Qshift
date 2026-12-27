@@ -28,6 +28,10 @@
 .qq-dots i { width: 5px; height: 5px; background: currentColor; border-radius: 50%; }
 .qq-answer { white-space: pre-wrap; overflow-wrap: anywhere; }
 .qq-assist-header { background: radial-gradient(ellipse at 0 0, #e6eaff, transparent 54%), #fcfbff; }
+[data-theme="dark"] .qq-assist-header {
+  background: radial-gradient(ellipse at 0 0, #343566, transparent 54%), var(--qs-surface);
+}
+[data-theme="dark"] .qq-dots { color: #b3afff; }
 
 @media (prefers-reduced-motion: no-preference) {
   .qq-head, .qq-face { transition: transform .32s cubic-bezier(.18,.9,.28,1.32); }

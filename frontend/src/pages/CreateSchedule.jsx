@@ -1394,11 +1394,12 @@ export default function CreateSchedule() {
               />
             </div>
             <div
-              className="mt-3 rounded-md border p-3 text-sm font-semibold"
+              className="qs-shift-tone mt-3 rounded-md border p-3 text-sm font-semibold"
               style={{
                 borderColor: selectedShiftColor,
-                backgroundColor: `${selectedShiftColor}18`,
-                color: selectedShiftColor,
+                "--shift-bg": `${selectedShiftColor}18`,
+                "--shift-text": selectedShiftColor,
+                "--shift-dot": selectedShiftColor,
               }}
             >
               {shiftForm.shift_name || "Xem trước màu ca làm"}

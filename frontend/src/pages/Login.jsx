@@ -1,3 +1,4 @@
+import ThemeSwitch from "../components/ThemeSwitch";
 import Button from "../components/Button";
 import { useEffect, useRef, useState } from "react";
 import axios from "axios";
@@ -204,7 +205,10 @@ export default function Login() {
 
         <section className="flex flex-col justify-center px-5 py-8 sm:px-10 lg:min-h-0 lg:px-12 lg:py-12">
           <div className="mx-auto w-full max-w-md">
-            <div className="mb-6 text-xl font-bold text-indigo-600 lg:hidden">QShift</div>
+            <div className="mb-4 flex items-center justify-between lg:justify-end">
+              <span className="text-xl font-bold text-indigo-600 lg:hidden">QShift</span>
+              <ThemeSwitch />
+            </div>
             <h1 className="qs-title">Đăng nhập</h1>
 
             <form className="mt-8 space-y-5" onSubmit={(event) => { event.preventDefault(); handleLogin(); }}>

@@ -197,7 +197,7 @@ function ExportPreviewTable({
             <tr>
               <th
                 colSpan={totalColumns}
-                className="border border-black bg-[#e7e6e6] px-2 font-bold tracking-[0.04em]"
+                className="border border-[color:var(--qs-export-grid)] bg-[var(--qs-export-header)] px-2 font-bold tracking-[0.04em]"
                 style={{ height: `${rowHeight}px` }}
               >
                 BẢNG PHÂN CÔNG - THEO CA
@@ -206,14 +206,14 @@ function ExportPreviewTable({
             <tr>
               <th
                 rowSpan="2"
-                className="border border-black bg-[#e7e6e6] px-1 font-bold"
+                className="border border-[color:var(--qs-export-grid)] bg-[var(--qs-export-header)] px-1 font-bold"
                 style={{ height: `${rowHeight}px` }}
               >
                 STT
               </th>
               <th
                 rowSpan="2"
-                className="border border-black bg-[#e7e6e6] px-1 font-bold"
+                className="border border-[color:var(--qs-export-grid)] bg-[var(--qs-export-header)] px-1 font-bold"
               >
                 NGÀY
               </th>
@@ -221,7 +221,7 @@ function ExportPreviewTable({
                 <th
                   key={group.shiftId}
                   colSpan={groupColumnCount(group)}
-                  className="border border-black bg-[#e7e6e6] px-1 font-bold"
+                  className="border border-[color:var(--qs-export-grid)] bg-[var(--qs-export-header)] px-1 font-bold"
                 >
                   {group.label}
                 </th>
@@ -232,7 +232,7 @@ function ExportPreviewTable({
                 <th
                   key={`${group.shiftId}-employee-label`}
                   colSpan={groupColumnCount(group)}
-                  className="border border-black bg-[#e7e6e6] px-1 text-[0.84em] font-bold"
+                  className="border border-[color:var(--qs-export-grid)] bg-[var(--qs-export-header)] px-1 text-[0.84em] font-bold"
                   style={{ height: `${rowHeight}px` }}
                 >
                   TÊN NHÂN VIÊN
@@ -242,12 +242,12 @@ function ExportPreviewTable({
             {days.map((day) => (
               <tr key={day.date}>
                 <td
-                  className="border border-black bg-[#e7e6e6] px-1 font-semibold"
+                  className="border border-[color:var(--qs-export-grid)] bg-[var(--qs-export-header)] px-1 font-semibold"
                   style={{ height: `${rowHeight}px` }}
                 >
                   {day.dayNumber}
                 </td>
-                <td className="border border-black bg-[#e7e6e6] px-1 font-semibold">
+                <td className="border border-[color:var(--qs-export-grid)] bg-[var(--qs-export-header)] px-1 font-semibold">
                   {day.dateLabel}
                 </td>
                 {groups.flatMap((group) => {
@@ -257,7 +257,7 @@ function ExportPreviewTable({
                     (_, index) => (
                       <td
                         key={`${day.date}-${group.shiftId}-${index}`}
-                        className="border border-black bg-white px-1 font-medium"
+                        className="border border-[color:var(--qs-export-grid)] bg-white px-1 font-medium"
                       >
                         {assignments[index] || ""}
                       </td>

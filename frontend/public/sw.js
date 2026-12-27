@@ -1,5 +1,5 @@
 /* global clients */
-const cacheName = "qshift-offline-v1";
+const cacheName = "qshift-offline-v2";
 const assets = ["/offline.html", "/offline.js", "/qshift-192.png"];
 self.addEventListener("install", event => {
   event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(assets)));

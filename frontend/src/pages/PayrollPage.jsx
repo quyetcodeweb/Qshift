@@ -1013,7 +1013,7 @@ export default function PayrollPage() {
               onClick={() => setTab(tab.id)}
               style={{
                 backgroundColor: activeTab === tab.id ? "#1d4ed8" : "transparent",
-                color: activeTab === tab.id ? "#ffffff" : "#334155",
+                color: activeTab === tab.id ? "#ffffff" : "var(--qs-text)",
                 borderColor: activeTab === tab.id ? "#1d4ed8" : "transparent",
               }}
               className="inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-bold transition hover:opacity-90"
@@ -1332,11 +1332,11 @@ export default function PayrollPage() {
                   }
                   style={{
                     backgroundColor:
-                      adjustForm.type === item.value ? item.color : "#ffffff",
+                      adjustForm.type === item.value ? item.color : "var(--qs-surface)",
                     color:
-                      adjustForm.type === item.value ? "#ffffff" : "#334155",
+                      adjustForm.type === item.value ? "#ffffff" : "var(--qs-text)",
                     borderColor:
-                      adjustForm.type === item.value ? item.color : "#cbd5e1",
+                      adjustForm.type === item.value ? item.color : "var(--qs-border-strong)",
                   }}
                   className="h-11 rounded-md border text-sm font-black transition hover:opacity-90"
                 >

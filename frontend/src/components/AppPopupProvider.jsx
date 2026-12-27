@@ -13,41 +13,41 @@ const typeConfig = {
     icon: CheckCircle2,
     label: "Thành công",
     accent: "#059669",
-    accentSoft: "#ecfdf5",
-    accentBorder: "#a7f3d0",
-    accentText: "#047857",
+    accentSoft: "bg-emerald-50 text-emerald-600",
+    accentBorder: "border-emerald-200",
+    accentText: "text-emerald-700",
   },
   error: {
     icon: XCircle,
     label: "Lỗi",
     accent: "#dc2626",
-    accentSoft: "#fef2f2",
-    accentBorder: "#fecaca",
-    accentText: "#b91c1c",
+    accentSoft: "bg-red-50 text-red-600",
+    accentBorder: "border-red-200",
+    accentText: "text-red-700",
   },
   warning: {
     icon: AlertTriangle,
     label: "Cảnh báo",
     accent: "#d97706",
-    accentSoft: "#fffbeb",
-    accentBorder: "#fde68a",
-    accentText: "#b45309",
+    accentSoft: "bg-amber-50 text-amber-600",
+    accentBorder: "border-amber-200",
+    accentText: "text-amber-700",
   },
   info: {
     icon: Info,
     label: "Thông tin",
     accent: "#0284c7",
-    accentSoft: "#f0f9ff",
-    accentBorder: "#bae6fd",
-    accentText: "#0369a1",
+    accentSoft: "bg-sky-50 text-sky-600",
+    accentBorder: "border-sky-200",
+    accentText: "text-sky-700",
   },
   default: {
     icon: Bell,
     label: "Thông báo",
     accent: "#7c3aed",
-    accentSoft: "#f5f3ff",
-    accentBorder: "#ddd6fe",
-    accentText: "#6d28d9",
+    accentSoft: "bg-violet-50 text-violet-600",
+    accentBorder: "border-violet-200",
+    accentText: "text-violet-700",
   },
 };
 
@@ -167,7 +167,7 @@ const NotificationItem = forwardRef(function NotificationItem({ toast, onDismiss
       role={toast.type === "error" ? "alert" : "status"}
     >
       <div className="flex items-start gap-3 py-2 pl-4 pr-2">
-        <Icon className="mt-2.5 h-5 w-5 shrink-0" style={{ color: cfg.accentText }} aria-hidden="true" />
+        <Icon className={"mt-2.5 h-5 w-5 shrink-0 " + cfg.accentText} aria-hidden="true" />
         <div className="min-w-0 flex-1 py-2 text-sm [overflow-wrap:anywhere]">
           <p className="font-bold text-slate-950">{toast.title}</p>
           {toast.message && toast.message !== toast.title && (
@@ -220,15 +220,13 @@ function ConfirmDialog({ confirm, onClose }) {
           className="qs-overlay fixed inset-0 z-[10001] flex items-end justify-center bg-slate-950/35 p-3 backdrop-blur-sm sm:items-center"
         >
           <PopupPanel
-            className="w-full max-w-md overflow-hidden rounded-2xl border bg-white shadow-2xl shadow-slate-950/20"
-            style={{ borderColor: cfg.accentBorder }}
+            className={"w-full max-w-md overflow-hidden rounded-2xl border bg-white shadow-2xl shadow-slate-950/20 " + cfg.accentBorder}
           >
             <div className="flex gap-3 px-4 pb-4 pt-5 sm:px-5">
               <div
-                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl"
-                style={{ backgroundColor: cfg.accentSoft }}
+                className={"flex h-11 w-11 shrink-0 items-center justify-center rounded-xl " + cfg.accentSoft}
               >
-                <Icon className="h-6 w-6" style={{ color: cfg.accent }} />
+                <Icon className="h-6 w-6" />
               </div>
               <div className="min-w-0 flex-1">
                 <div className="text-base font-black text-slate-950">{confirm.title}</div>

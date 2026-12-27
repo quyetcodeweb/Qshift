@@ -1,4 +1,4 @@
-import { useOutletContext } from "react-router-dom";
+import { toggleTheme, useNightMode } from "../utils/theme";
 import { useEffect, useState } from "react";
 import { BellIcon, ChevronDownIcon, CalendarDaysIcon, DevicePhoneMobileIcon } from "@heroicons/react/24/outline";
 import api, { API_URL } from "../services/api";
@@ -19,7 +19,7 @@ function DeviceSection({ icon, title, children }) {
 }
 
 export default function DeviceTools({ linked, cached }) {
-  const { dim, toggleNight } = useOutletContext();
+  const dark = useNightMode();
   const [prompt, setPrompt] = useState(window.qshiftInstall);
   const [installed, setInstalled] = useState(standalone);
   const [feed, setFeed] = useState("");
@@ -110,14 +110,14 @@ export default function DeviceTools({ linked, cached }) {
       {!installed && (prompt ? <button className={control} onClick={() => perform(async () => {
         await prompt.prompt(); await prompt.userChoice; window.qshiftInstall = null; setPrompt(null);
       })}>Cài Qshift</button> : <p>Trên iPhone, mở bằng Safari, chọn Chia sẻ → Thêm vào màn hình chính. Trên Android, mở menu trình duyệt và chọn Cài đặt ứng dụng hoặc Thêm vào màn hình chính.</p>)}
-      <button className={control} aria-pressed={dim} onClick={toggleNight}>{dim ? "Dùng giao diện sáng" : "Dùng giao diện tối"} · Hôm nay và Chợ ca</button>
+      <button className={control} aria-pressed={dark} onClick={toggleTheme}>{dark ? "Dùng giao diện sáng" : "Dùng giao diện tối"}</button>
       <p>{cached && ready ? "Đã lưu lịch cá nhân. Khi mất mạng, mở lại Qshift để xem bản chỉ đọc trong khi phiên còn hiệu lực." : "Chưa sẵn sàng ngoại tuyến. Mở lại bằng kết nối HTTPS và cho phép lưu dữ liệu."}</p>
     </DeviceSection>
     <DeviceSection icon={BellIcon} title={status?.minutes ? "Nhắc trước ca " + status.minutes + " phút" : "Thông báo đẩy và nhắc ca"}>
-      {!supported || !ready ? <p>Hãy mở Qshift từ màn hình chính trên thiết bị hỗ trợ thông báo và dùng HTTPS.</p>
+      {!supported || !ready ? <p>Dùng HTTPS và trình duyệt hỗ trợ thông báo. Trên iPhone, thêm Qshift vào màn hình chính từ Safari rồi mở bằng biểu tượng đã cài.</p>
         : !status ? <p>Đang kiểm tra thiết bị…</p>
         : <div className="space-y-2">
-          <p>Nhắc trước ca, khi quên chấm vào hoặc ra và khi có thông báo mới. Thời gian hiển thị theo giờ Việt Nam.</p>
+          <p>Nhắc trước ca, khi quên chấm vào hoặc ra và khi có thông báo mới. Thời gian hiển thị theo giờ Việt Nam. Nhắc ca có thể đến trễ vài phút.</p>
           {!status.key ? <p>{status.error ? "Chưa kiểm tra được thiết bị." : "Máy chủ chưa cấu hình Web Push."}</p> :
             <div className="flex flex-wrap items-center gap-2">
               <select aria-label="Nhắc trước ca" className="rounded-xl border border-slate-200 p-2" value={minutes} onChange={e => setMinutes(Number(e.target.value))}>
