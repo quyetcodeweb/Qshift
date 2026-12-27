@@ -1,9 +1,10 @@
-import { toggleTheme, useNightMode } from "../utils/theme";
+import { applicationKey, needsRenewal, probeDevice } from "../utils/devicePush";
 import { pushCategories } from "../utils/pushCategories";
 import { useEffect, useState } from "react";
 import { BellIcon, ChevronDownIcon, CalendarDaysIcon, DevicePhoneMobileIcon } from "@heroicons/react/24/outline";
 import api from "../services/api";
 import PersonalCalendar from "./PersonalCalendar";
+import { AlarmControl } from "./ShiftAlarm";
 
 const control = "rounded-xl bg-indigo-50 px-3 py-2.5 text-sm font-semibold text-indigo-800 hover:bg-indigo-100 active:scale-[.98] disabled:opacity-50";
 const secondary = "px-2 py-2 text-sm font-semibold text-slate-600 underline underline-offset-4";
@@ -21,7 +22,6 @@ function DeviceSection({ icon, title, children, onToggle }) {
 }
 
 export default function DeviceTools({ linked, cached }) {
-  const dark = useNightMode();
   const [prompt, setPrompt] = useState(window.qshiftInstall);
   const [installed, setInstalled] = useState(standalone);
   const [showCalendar, setShowCalendar] = useState(false);
@@ -33,9 +33,13 @@ export default function DeviceTools({ linked, cached }) {
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [ready, setReady] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const refreshPush = () => setRevision(n => n + 1);
 
   useEffect(() => {
     let current = true;
+    const resume = () => { if (!document.hidden) setRevision(n => n + 1); };
+    document.addEventListener("visibilitychange", resume);
     const available = () => setPrompt(window.qshiftInstall);
     const done = () => { setInstalled(true); setPrompt(null); };
     window.addEventListener("qshift-install-ready", available);
@@ -49,15 +53,18 @@ export default function DeviceTools({ linked, cached }) {
         const { data } = await api.post("/personal/push/status", { endpoint: sub?.endpoint });
         if (!current) return;
         setMinutes(data.minutes || 30);
-        setStatus({ ...data, sub });
+        const expired = needsRenewal(sub, data.key);
+        const permission = Notification.permission;
+        setStatus({ ...data, minutes: !expired && permission === "granted" && sub ? data.minutes : null, expired, sub, permission });
       } catch { if (current) setStatus({ error: true }); }
     });
     return () => {
       current = false;
+      document.removeEventListener("visibilitychange", resume);
       window.removeEventListener("qshift-install-ready", available);
       window.removeEventListener("appinstalled", done);
     };
-  }, []);
+  }, [revision]);
 
   async function perform(fn) {
     setNote("");
@@ -67,21 +74,44 @@ export default function DeviceTools({ linked, cached }) {
     finally { setBusy(false); }
   }
   async function enable() {
-    if (await Notification.requestPermission() !== "granted") return "Hãy cho phép thông báo trong cài đặt của trang.";
+    if (Notification.permission !== "granted" && await Notification.requestPermission() !== "granted") {
+      refreshPush();
+      return "Hãy cho phép thông báo trong cài đặt của trang.";
+    }
     const reg = await navigator.serviceWorker.ready;
-    const key = status.key.replaceAll("-", "+").replaceAll("_", "/");
-    const bytes = Uint8Array.from(atob(key), c => c.charCodeAt(0));
-    const sub = await reg.pushManager.getSubscription() || await reg.pushManager.subscribe({
-      userVisibleOnly: true, applicationServerKey: bytes,
+    const current = await reg.pushManager.getSubscription();
+    const renew = status.expired || needsRenewal(current, status.key);
+    if (current && renew) {
+      await api.delete("/personal/push", { data: { endpoint: current.endpoint } });
+      await current.unsubscribe();
+    }
+    const sub = current && !renew ? current : await reg.pushManager.subscribe({
+      userVisibleOnly: true, applicationServerKey: applicationKey(status.key),
     });
     await api.post("/personal/push", { subscription: sub.toJSON(), minutes });
-    setStatus({ ...status, sub, minutes });
+    setStatus({ ...status, sub, minutes, expired: false, permission: "granted" });
+    refreshPush();
     return "Đã lưu thời gian nhắc. Bạn có thể gửi thử một thông báo.";
+  }
+  async function testPush() {
+    setNote("Đang chờ thiết bị nhận thông báo thử…");
+    try {
+      const confirmed = await probeDevice(navigator.serviceWorker, probe =>
+        api.post("/personal/push/test", { endpoint: status.sub.endpoint, probe }));
+      return confirmed
+        ? "Thiết bị đã nhận thông báo thử. Nếu không nghe thấy âm báo, hãy kiểm tra Âm thanh và chế độ Tập trung."
+        : "Dịch vụ đẩy đã nhận yêu cầu. Chưa có xác nhận từ thiết bị. Hãy mở lại Qshift và kiểm tra quyền thông báo.";
+    } catch (err) {
+      if ([404, 410].includes(err.response?.status)) {
+        setStatus({ ...status, minutes: null, expired: true });
+      }
+      throw err;
+    }
   }
   async function disable() {
     await api.delete("/personal/push", { data: { endpoint: status.sub.endpoint } });
-    await status.sub.unsubscribe();
     setStatus({ key: status.key, policy: status.policy });
+    await status.sub.unsubscribe();
     return "Đã tắt thông báo trên thiết bị này.";
   }
   return <section id="device" className="today-panel divide-y divide-slate-100">
@@ -90,27 +120,27 @@ export default function DeviceTools({ linked, cached }) {
       {!installed && (prompt ? <button className={control} onClick={() => perform(async () => {
         await prompt.prompt(); await prompt.userChoice; window.qshiftInstall = null; setPrompt(null);
       })}>Cài Qshift</button> : <p>Trên iPhone, mở bằng Safari, chọn Chia sẻ → Thêm vào màn hình chính. Trên Android, mở menu trình duyệt và chọn Cài đặt ứng dụng hoặc Thêm vào màn hình chính.</p>)}
-      <button className={control} aria-pressed={dark} onClick={toggleTheme}>{dark ? "Dùng giao diện sáng" : "Dùng giao diện tối"}</button>
       <p>{cached && ready ? "Đã lưu lịch cá nhân. Khi mất mạng, mở lại Qshift để xem bản chỉ đọc trong khi phiên còn hiệu lực." : "Chưa sẵn sàng ngoại tuyến. Mở lại bằng kết nối HTTPS và cho phép lưu dữ liệu."}</p>
     </DeviceSection>
-    <DeviceSection icon={BellIcon} title={status?.minutes ? (reminder ? "Nhắc trước ca " + status.minutes + " phút" : "Thông báo đẩy trên thiết bị") : "Thông báo đẩy và nhắc ca"}>
+    <DeviceSection icon={BellIcon} title="Thông báo đẩy và nhắc ca">
       {!supported || !ready ? <p>Dùng HTTPS và trình duyệt hỗ trợ thông báo. Trên iPhone, thêm Qshift vào màn hình chính từ Safari rồi mở bằng biểu tượng đã cài.</p>
         : !status ? <p>Đang kiểm tra thiết bị…</p>
         : <div className="space-y-2">
-          <p>Nhận thông báo mới trên thiết bị này. {reminder && "Nhắc ca tính theo giờ Việt Nam và có thể đến trễ."}</p>
+          {status.minutes && <p className="font-semibold text-emerald-700">Đã bật trên thiết bị này{reminder && " · Nhắc trước ca " + status.minutes + " phút"}</p>}
+          {status.permission === "denied" && <p className="text-rose-700">Thiết bị đang chặn thông báo. Mở Cài đặt → Thông báo → Qshift để cấp quyền, sau đó quay lại đây.</p>}
+          {status.expired && <p className="text-amber-800">Đăng ký cần làm mới. Nhấn Bật thông báo để đăng ký lại.</p>}
           {muted.length > 0 && <p className="rounded-lg bg-amber-50 p-2 text-amber-800">
             Quản lý đã tắt các nhóm sau trên mọi thiết bị. {muted.map(([, label]) => label).join(" · ")}
           </p>}
-          {!status.key ? <p>{status.error ? "Chưa kiểm tra được thiết bị." : "Máy chủ chưa cấu hình Web Push."}</p> :
+          {!status.key ? <p>{status.error ? "Chưa kiểm tra được thiết bị." : "Máy chủ chưa cấu hình Web Push."} <button className={secondary} onClick={refreshPush}>Kiểm tra lại</button></p> :
             <div className="flex flex-wrap items-center gap-2">
               {reminder && <select aria-label="Nhắc trước ca" className="rounded-xl border border-slate-200 p-2" value={minutes} onChange={e => setMinutes(Number(e.target.value))}>
                 {[10,15,30,60].map(n => <option key={n} value={n}>Trước {n} phút</option>)}
               </select>}
               {(!status.minutes || reminder) && <button className={control} disabled={busy} onClick={() => perform(enable)}>{status.minutes ? "Lưu" : "Bật thông báo"}</button>}
-              {status.minutes && <button className={control} disabled={busy} onClick={() => perform(async () => {
-                await api.post("/personal/push/test", { endpoint: status.sub.endpoint }); return "Đã gửi thông báo thử.";
-              })}>Gửi thử</button>}
+              {status.minutes && <button className={control} disabled={busy} onClick={() => perform(testPush)}>Gửi thử</button>}
             </div>}
+          {status.minutes && reminder && <AlarmControl/>}
           {status.minutes && <button className={secondary} disabled={busy} onClick={() => perform(disable)}>Tắt trên thiết bị này</button>}
         </div>}
     </DeviceSection>

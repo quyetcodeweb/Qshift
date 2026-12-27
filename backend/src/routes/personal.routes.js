@@ -68,13 +68,21 @@ router.post("/push/status", async (req, res) => {
   res.json({ key: pushKey(), minutes: rows[0]?.minutes, policy: await readPolicy() });
 });
 router.post("/push/test", async (req, res) => {
-  const { rows } = await db.query("SELECT endpoint,keys FROM push_devices WHERE user_id=$1 AND endpoint=$2",
+  const { rows } = await db.query("SELECT user_id,endpoint,keys FROM push_devices WHERE user_id=$1 AND endpoint=$2",
     [req.user.user_id,req.body.endpoint]);
-  if (!rows.length || !pushKey()) return res.sendStatus(404);
+  if (!rows.length) return res.status(404).json({ message: "Thiết bị chưa đăng ký. Hãy bật lại thông báo." });
+  if (!pushKey()) return res.status(503).json({ message: "Máy chủ chưa cấu hình Web Push." });
   try {
-    await sendPush(rows[0], "Đã bật nhắc ca trên thiết bị này.", "/", "test");
+    const tag = /^\d{13}$/.test(String(req.body.probe)) ? "test:" + req.body.probe : "test";
+    await sendPush(rows[0], "Thiết bị đã nhận được thông báo thử từ Qshift.", "/", tag, 60);
     res.sendStatus(204);
-  } catch { res.status(502).json({ message: "Không gửi được thông báo thử. Hãy tắt và bật lại." }); }
+  } catch (err) {
+    if ([404, 410].includes(err.statusCode)) {
+      await db.query("DELETE FROM push_devices WHERE user_id=$1 AND endpoint=$2", [req.user.user_id, req.body.endpoint]);
+      return res.status(410).json({ message: "Đăng ký đã hết hạn. Hãy bật lại thông báo." });
+    }
+    res.status(502).json({ message: "Dịch vụ thông báo chưa nhận được tin thử. Vui lòng thử lại." });
+  }
 });
 router.delete("/push", async (req, res) => {
   await db.query("DELETE FROM push_devices WHERE user_id=$1 AND endpoint=$2", [req.user.user_id,req.body.endpoint]);

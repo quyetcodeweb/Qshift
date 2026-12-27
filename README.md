@@ -178,12 +178,20 @@ Nếu yêu cầu nhập lịch rảnh vẫn đang chờ, dùng nút nhắc để
    Giữ khóa VAPID riêng trong môi trường backend. Các thiết bị phải đăng ký lại nếu đổi khóa.
    Với `npm start`, máy chủ kiểm tra mỗi phút nếu có đủ cấu hình. Các triển khai riêng
    có thể dùng `GET /api/personal/dispatch` với header `Authorization: Bearer <CRON_SECRET>`.
-   Chỉ cấu hình một bộ định giờ cho mỗi cơ sở dữ liệu.
+   Trên Vercel, khi có người đang mở Qshift, bước làm mới số thông báo cũng kiểm tra
+   mốc nhắc ca tối đa mỗi phút trên từng phiên máy chủ. Mỗi mốc vẫn chỉ được gửi một
+   lần trên từng thiết bị. Khi không ai mở Qshift, việc nhắc ca cần tác vụ định kỳ.
 3. Đăng nhập bằng tài khoản nhân viên trên HTTPS. Mở Hôm nay → Thông báo đẩy và nhắc ca,
    chọn thời gian, nhấn Bật thông báo, cho phép trên thiết bị rồi nhấn Gửi thử.
    Nếu ứng dụng chưa được cài trên iPhone, mở bằng Safari và thêm vào màn hình chính trước.
-   Nút Gửi thử chỉ kiểm tra gửi trực tiếp. Để kiểm tra tác vụ định kỳ, tạo một ca sắp đến
+   Giữ Qshift ở phía trước khi Gửi thử để nhận xác nhận của thiết bị. Dịch vụ đẩy
+   chấp nhận tin chưa đảm bảo điện thoại đã hiển thị hoặc phát âm. Để kiểm tra tác vụ định kỳ, tạo một ca sắp đến
    trong dữ liệu thử, đóng app và kiểm tra sau hai lượt chạy. Mỗi thiết bị chỉ nhận một lần
    cho cùng mốc nhắc ca. Quyền thông báo, kết nối và chế độ tiết kiệm pin có thể ảnh hưởng thời gian nhận.
 4. Chọn Tắt trên thiết bị này để ngừng nhận. Hệ thống tự bỏ các đăng ký mà dịch vụ đẩy
    báo đã hết hạn (404 hoặc 410). Tránh lưu thông tin đăng ký thiết bị, khóa hoặc URL riêng vào log.
+5. Nhân viên có thể bật **Chuông nhắc trước ca** riêng trên từng thiết bị và chọn
+   **Nghe thử** để kiểm tra âm lượng. Khi Qshift đang hiển thị, chuông lặp tối đa
+   30 giây hoặc đến khi nhấn **Tắt chuông**. Sau khi tải lại trang, hãy chạm vào
+   Qshift để trình duyệt cho phép phát âm thanh. Khi đóng ứng dụng hoặc khóa màn hình,
+   điện thoại quyết định âm báo dựa trên quyền thông báo và chế độ Tập trung.

@@ -26,9 +26,9 @@ export function validateDevice(subscription, minutes) {
 
 export function sendPush(device, body, path, tag, ttl = 300, title = "Qshift") {
   return webpush.sendNotification({ endpoint: device.endpoint, keys: device.keys },
-    JSON.stringify({ title, body, path, tag }), {
+    JSON.stringify({ title, body, path, tag, userId: device.user_id, sentAt: Date.now() }), {
       vapidDetails: { subject: process.env.VAPID_SUBJECT, publicKey: pushKey(), privateKey: process.env.VAPID_PRIVATE_KEY },
-      timeout: 8000, TTL: ttl,
+      timeout: 8000, TTL: ttl, urgency: device.kind === "soon" || tag.startsWith("test") ? "high" : "normal",
     });
 }
 
@@ -93,7 +93,7 @@ async function dispatch(connection, source, values, deliver, immediate = false) 
         (SELECT 1 FROM push_deliveries b WHERE b.device_id=a.device_id AND b.event_key=a.event_key)
       ORDER BY device_id,event_key ${immediate ? "" : "LIMIT 100"} ON CONFLICT DO NOTHING RETURNING *
     )
-    SELECT d.endpoint,d.keys,q.* FROM claims c
+    SELECT d.endpoint,d.keys,d.user_id,q.* FROM claims c
     JOIN devices d USING(device_id) JOIN due q USING(device_id,event_key)`, values);
   const result = { sent: 0, failed: 0, removed: 0 };
   const time = date => new Date(+date + 7 * 3600000).toISOString().slice(11,16);
@@ -151,4 +151,19 @@ export async function runPush(deliver = sendPush) {
   for (const key of Object.keys(result)) result[key] += updates[key];
   await db.query("DELETE FROM push_deliveries WHERE claimed_at<now()-interval '3 days'");
   return result;
+}
+
+// Vercel functions have no resident timer. When the app is in use, the existing
+// notification poll can cover delayed scheduler ticks. The unique DB claim
+// above still arbitrates between instances and the authenticated cron job.
+let nextCheck = 0;
+export async function checkDueReminders() {
+  if (!process.env.VERCEL || !pushKey() || Date.now() < nextCheck) return;
+  nextCheck = Date.now() + 60_000;
+  try {
+    const result = await dispatch(db, timers, [], sendPush);
+    if (result.failed) console.warn("[push] Timed reminders pending retry:", result.failed);
+  } catch (error) {
+    console.warn("[push] Reminder check deferred:", error.code || error.name);
+  }
 }

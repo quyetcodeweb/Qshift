@@ -204,9 +204,10 @@ test("Qshift API with an isolated PostgreSQL schema", async t => {
   assert.equal((await api(settings)).availability, true);
   const events = [];
   let fail = false;
-  const delivery = t.mock.method(webpush, "sendNotification", async (device, payload) => {
+  const delivery = t.mock.method(webpush, "sendNotification", async (device, payload, options) => {
+    if (fail === "expired") throw Object.assign(new Error("Expired"), { statusCode: 410 });
     if (fail) throw Object.assign(new Error("Network"), { statusCode: 503 });
-    events.push({ endpoint: device.endpoint, ...JSON.parse(payload) });
+    events.push({ endpoint: device.endpoint, urgency: options.urgency, ...JSON.parse(payload) });
   });
   const env = ["VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY", "VAPID_SUBJECT"];
   const previous = env.map(key => process.env[key]);
@@ -262,6 +263,18 @@ test("Qshift API with an isolated PostgreSQL schema", async t => {
   assert.equal(events.at(-1).path, "/shifts?date=" + work_date.slice(0, 8) + "01");
   await runPush();
   assert.equal(events.length, 8);
+  const probe = { endpoint: "test-" + a.employee_id, probe: "1234567890123" };
+  await api("/personal/push/test", "POST", probe, bob, 404);
+  const probeResult = await fetch(base + "/personal/push/test", {
+    method: "POST", headers: { Authorization: "Bearer " + alice, "Content-Type": "application/json" },
+    body: JSON.stringify(probe),
+  });
+  assert.equal(probeResult.status, 204);
+  assert.equal(events.at(-1).tag, "test:" + probe.probe);
+  assert.equal(events.at(-1).urgency, "high");
+  fail = "expired";
+  await api("/personal/push/test", "POST", probe, alice, 410);
+  await api("/personal/push/test", "POST", probe, alice, 404);
   delivery.mock.restore();
   env.forEach((key, i) => {
     if (previous[i] === undefined) delete process.env[key];
@@ -422,6 +435,19 @@ test("Qshift API with an isolated PostgreSQL schema", async t => {
   await runPush(mockDelivery);
   assert.equal(pushed.some(msg => msg.includes("Ca sắp tới")), false);
   await api(settings, "PATCH", { reminder: true, attendance: false });
+  const platform = process.env.VERCEL;
+  process.env.VERCEL = "1";
+  for (const key of env) process.env[key] = "test";
+  const fallback = t.mock.method(webpush, "sendNotification", async (_, payload) => pushed.push(JSON.parse(payload).body));
+  await api("/notifications?summary=1", "GET", undefined, alice);
+  assert.equal(pushed.filter(msg => msg.includes("Ca sắp tới")).length,1);
+  fallback.mock.restore();
+  if (platform === undefined) delete process.env.VERCEL;
+  else process.env.VERCEL = platform;
+  env.forEach((key, i) => {
+    if (previous[i] === undefined) delete process.env[key];
+    else process.env[key] = previous[i];
+  });
   await runPush(mockDelivery);
   await runPush(mockDelivery);
   assert.equal(pushed.filter(msg => msg.includes("Ca sắp tới")).length,1);

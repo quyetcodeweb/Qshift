@@ -1,4 +1,5 @@
 import { scanMissingAttendanceNotificationsIfStale } from "./attendance.controller.js";
+import { checkDueReminders } from "../services/push.service.js";
 import db from "../config/db.js";
 import { sendFillRequestToEmployees } from "../services/availability.service.js";
 
@@ -83,6 +84,7 @@ export const getNotifications = async (req, res) => {
   if (req.user.role === "ADMIN") await scanMissingAttendanceNotificationsIfStale();
 
   if (String(req.query.summary || "") === "1") {
+    await checkDueReminders();
     const { rows: summaryRows } = await db.query(
       `SELECT
         COUNT(*) AS total,

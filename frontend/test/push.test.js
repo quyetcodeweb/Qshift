@@ -1,4 +1,6 @@
 import test from "node:test";
+import { probeDevice, needsRenewal } from "../src/utils/devicePush.js";
+import { shouldRing, pulse } from "../src/utils/shiftAlarm.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
@@ -45,4 +47,53 @@ test("notification clicks reuse a window and only accept known Qshift routes", a
     await fire("notificationclick", { notification: { data, close() {} } });
   }
   assert.deepEqual(visited, [...paths, "/", "/", "/", "/"]);
+});
+
+test("only a visible focused window gets the reminder, and only the matching employee rings", async () => {
+  const received = [];
+  const tab = { visibilityState: "visible", focused: true, postMessage: msg => received.push(msg) };
+  const worker = serviceWorker([{ visibilityState: "hidden" }, { visibilityState: "visible", focused: false }, tab]);
+  const payload = { title: "Qshift", body: "Ca sắp tới", tag: "soon:2:345", userId: 5, path: "/" };
+  await worker.fire("push", { data: { json: () => payload } });
+  assert.equal(worker.displayed[0].requireInteraction, true);
+  assert.equal(received.length, 1);
+  assert.ok(shouldRing(received[0], 5));
+  assert.ok(!shouldRing(received[0], 6));
+  for (const tag of ["updates:5", "test:55", "out:1:2", "in:1:2"]) {
+    assert.ok(!shouldRing({ ...received[0], tag }, 5));
+  }
+  tab.visibilityState = "hidden";
+  const hidden = serviceWorker([tab]);
+  await hidden.fire("push", { data: { json: () => payload } });
+  assert.equal(hidden.displayed.length, 1);
+  assert.equal(received.length, 1);
+});
+
+test("push probe distinguishes HTTP acceptance from a matching receipt or an unrelated message", async () => {
+  const worker = new EventTarget();
+  function receipt(probe) {
+    worker.dispatchEvent(new MessageEvent("message", { data: { type: "qshift-push", tag: "test:" + probe } }));
+  }
+  assert.equal(await probeDevice(worker, receipt, 10), true);
+  assert.equal(await probeDevice(worker, () => receipt("old"), 5), false);
+  await assert.rejects(probeDevice(worker, () => Promise.reject(new Error("Unavailable"))), /Unavailable/);
+});
+
+test("expired subscriptions and a changed application key require re-registration", () => {
+  assert.ok(needsRenewal({ expirationTime: Date.now() - 1 }, "AQID"));
+  const sub = { options: { applicationServerKey: Uint8Array.of(1, 2, 3).buffer } };
+  assert.ok(!needsRenewal(sub, "AQID"));
+  assert.ok(needsRenewal(sub, "AQIE"));
+  assert.ok(!needsRenewal(null, "AQID"));
+});
+
+test("the alarm pulse is bounded and can be silenced immediately", () => {
+  const calls = [];
+  const tone = { frequency: {}, connect() {}, start() {}, stop: t => calls.push(t), disconnect: () => calls.push("off") };
+  const gain = { setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} };
+  const stop = pulse({ currentTime: 2, createOscillator: () => tone, createGain: () => ({
+    gain, connect() {}, disconnect: () => calls.push("muted"),
+  }) });
+  stop();
+  assert.deepEqual(calls, [2.7, "off", "muted"]);
 });

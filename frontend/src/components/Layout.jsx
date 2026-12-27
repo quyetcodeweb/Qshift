@@ -1,5 +1,6 @@
 import "./employeeView.css";
 import ThemeSwitch from "./ThemeSwitch";
+import ShiftAlarm from "./ShiftAlarm";
 import { AnimatePresence } from "motion/react";
 import { PopupOverlay, PopupPanel } from "./Popup";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -251,6 +252,7 @@ export default function Layout() {
 
   return (
     <div data-employee-view={employeeView || undefined} className="min-h-dvh bg-[var(--qs-canvas)] lg:flex lg:h-dvh lg:overflow-hidden">
+      {role === "EMPLOYEE" && <ShiftAlarm userId={user.user_id}/>}
       <a
         href="#main-content"
         className="sr-only z-[100] rounded-md bg-indigo-600 px-3 py-2 text-sm font-semibold text-white focus:not-sr-only focus:fixed focus:left-3 focus:top-3"
