@@ -1,8 +1,9 @@
+import { CalendarCard, CalendarCards } from "../components/CalendarCard";
 import { useLocation } from "react-router-dom";
 import { AnimatePresence } from "motion/react";
 import { PopupOverlay, PopupPanel } from "../components/Popup";
 import OperationalPageHeader from "../components/OperationalPageHeader";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import axios from "axios";
 import {
   ArrowLeftIcon,
@@ -10,6 +11,8 @@ import {
   ArrowPathIcon,
   ArrowsRightLeftIcon,
   CalendarDaysIcon,
+  ChatBubbleLeftEllipsisIcon,
+  PencilSquareIcon,
   ClockIcon,
   DocumentArrowDownIcon,
   PaperAirplaneIcon,
@@ -120,13 +123,6 @@ function formatTime(value) {
   return value?.slice(0, 5) || "--:--";
 }
 
-function shiftMinutes(schedule) {
-  const [hour = 0, minute = 0] = String(schedule.start_time || "00:00")
-    .split(":")
-    .map(Number);
-  return hour * 60 + minute;
-}
-
 function scheduleStart(schedule) {
   return new Date(`${schedule.work_date}T${schedule.start_time || "00:00:00"}`);
 }
@@ -196,31 +192,29 @@ function formatMoneyCompact(value) {
   return `${number > 0 ? "+" : "-"}${abs.toLocaleString("vi-VN")}đ`;
 }
 
-function borderClass(schedule, attendanceByScheduleId) {
+function borderClass(schedule) {
   if (schedule.is_reserve) return "border-indigo-500";
   const now = new Date();
-  if (now < scheduleStart(schedule)) return "border-gray-300";
+  if (schedule.checked_in == null || now < scheduleStart(schedule)) return "border-gray-300";
 
-  const attendance = attendanceByScheduleId.get(Number(schedule.schedule_id));
-  if (attendance?.check_in) return "border-green-500";
+  if (schedule.checked_in) return "border-green-500";
   return "border-orange-500";
 }
 
-function borderLabel(schedule, attendanceByScheduleId) {
+function borderLabel(schedule) {
   if (schedule.is_reserve) return "Dự phòng";
   const now = new Date();
   if (now < scheduleStart(schedule)) return "Ca chưa bắt đầu";
 
-  const attendance = attendanceByScheduleId.get(Number(schedule.schedule_id));
-  if (attendance?.check_in) return "Đã chấm công";
+  if (schedule.checked_in) return "Đã chấm công";
   return "Chưa chấm công";
 }
 
-function groupSchedulesByDate(schedules) {
+// All three calendar feeds arrive in display order.
+function groupByDate(schedules) {
   return schedules.reduce((map, schedule) => {
     const current = map.get(schedule.work_date) || [];
     current.push(schedule);
-    current.sort((a, b) => shiftMinutes(a) - shiftMinutes(b));
     map.set(schedule.work_date, current);
     return map;
   }, new Map());
@@ -277,95 +271,164 @@ function formatShift(schedule) {
   return `${schedule.employee_name} - ${schedule.shift_name} (${formatTime(schedule.start_time)} - ${formatTime(schedule.end_time)})`;
 }
 
-function ScheduleTag({
-  schedule,
-  viewMode,
-  role,
-  currentEmployeeId,
-  attendanceByScheduleId,
-  adjustmentsByEmployeeDate = new Map(),
-  onSelectSwap,
-}) {
-  const tone = shiftTone(schedule);
-  const border = borderClass(schedule, attendanceByScheduleId);
-  const isOtherEmployee =
-    role === "EMPLOYEE" &&
-    currentEmployeeId &&
-    !schedule.is_reserve && Number(schedule.employee_id) !== Number(currentEmployeeId);
-  const label =
-    viewMode === "month"
-      ? schedule.employee_name
-      : viewMode === "week"
-        ? `${schedule.employee_name} · ${schedule.shift_name}`
-        : `${schedule.employee_name} · ${schedule.shift_name} · ${formatTime(schedule.start_time)}-${formatTime(schedule.end_time)}`;
-  const adjustment =
-    adjustmentsByEmployeeDate.get(
-      `${schedule.employee_id}-${schedule.work_date}`,
-    ) || 0;
+function ShiftDetails({ schedule, role, onSave, swap }) {
+  const [draft, setDraft] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const adjustment = Number(schedule.adjustment);
+  const note = schedule.card_note;
+  const editing = draft !== null;
+
+  async function save(event) {
+    event.preventDefault();
+    setSaving(true);
+    setError("");
+    try {
+      await onSave(schedule.schedule_id, draft);
+      setDraft(null);
+    } catch (err) {
+      setError(err.response?.data?.message || "Chưa lưu được ghi chú. Vui lòng thử lại.");
+    } finally {
+      setSaving(false);
+    }
+  }
 
   return (
-    <button
-      type="button"
-      onClick={() => {
-        if (isOtherEmployee) onSelectSwap(schedule);
-      }}
-      className={`qs-shift-tone group relative z-0 w-full rounded-md border-l-4 ${border} px-2 py-1.5 text-left text-[11px] font-bold shadow-sm transition hover:z-[1000] hover:-translate-y-0.5 hover:shadow-md ${
-        isOtherEmployee ? "cursor-pointer" : "cursor-default"
-      }`}
-      style={toneStyle(tone)}
-    >
+    <>
+      <div className="pr-7 font-bold">{schedule.employee_name}</div>
+      <div className="mt-1 text-xs text-[var(--qs-text-muted)]">
+        {schedule.shift_name} · {formatTime(schedule.start_time)} – {formatTime(schedule.end_time)}
+      </div>
+      {(schedule.is_reserve || schedule.checked_in != null) && (
+        <div className="mt-1 text-xs text-[var(--qs-text-muted)]">{borderLabel(schedule)}</div>
+      )}
+      {!!adjustment && (
+        <div className="mt-1 text-xs font-semibold">Thưởng/phạt: {formatMoneyCompact(adjustment)}</div>
+      )}
+      {(note || role === "ADMIN") && (
+        <div className="mt-2 border-t border-[var(--qs-border)] pt-2">
+          {editing ? (
+            <form onSubmit={save}>
+              <label className="block text-xs font-medium text-[var(--qs-text-muted)]">
+                Mọi người xem lịch đều đọc được ghi chú
+                <textarea autoFocus maxLength={2000} rows={4} value={draft} disabled={saving}
+                  onChange={event => setDraft(event.target.value)}
+                  placeholder="Nhập ghi chú cho ca này…"
+                  className="mt-1.5 block w-full resize-none rounded-lg border border-[var(--qs-border-strong)] bg-[var(--qs-surface)] p-2 text-base text-[var(--qs-text)] outline-none focus:ring-2 focus:ring-indigo-500 sm:text-sm" />
+              </label>
+              {error && <p role="alert" className="mt-1 text-xs text-red-600">{error}</p>}
+              <div className="mt-2 flex items-center gap-2 text-xs font-semibold">
+                <span className="mr-auto text-[var(--qs-text-subtle)]">{draft.length}/2000</span>
+                <button type="button" disabled={saving} onClick={() => setDraft(null)} className="rounded-lg px-2 py-2">Hủy</button>
+                <button type="submit" disabled={saving || draft.trim() === (note || "")}
+                  className={`rounded-lg px-3 py-2 text-white disabled:opacity-50 ${note && !draft.trim() ? "bg-red-700" : "bg-indigo-600"}`}>
+                  {saving ? "Đang lưu…" : note && !draft.trim() ? "Xóa ghi chú" : "Lưu"}
+                </button>
+              </div>
+            </form>
+          ) : (
+            <>
+              <div className="flex items-center justify-between gap-1">
+                {note && <span className="text-xs font-semibold text-[var(--qs-text-muted)]">Ghi chú</span>}
+                {role === "ADMIN" && (
+                  <button type="button" onClick={() => { setDraft(note || ""); setError(""); }}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--qs-primary-soft)] px-2 py-1.5 text-xs font-bold text-[var(--qs-focus)]">
+                    <PencilSquareIcon className="h-4 w-4" /> {note ? "Sửa" : "Ghi chú"}
+                  </button>
+                )}
+              </div>
+              {note && <div tabIndex={0} aria-label="Nội dung ghi chú"
+                className="mt-1 max-h-32 overflow-y-auto overscroll-contain whitespace-pre-wrap pr-1 [overflow-wrap:anywhere]">{note}</div>}
+            </>
+          )}
+        </div>
+      )}
+      {swap && <button type="button" onClick={swap}
+        className="mt-3 inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-2 text-xs font-bold text-white">
+        <ArrowsRightLeftIcon className="h-4 w-4" /> Đổi ca
+      </button>}
+    </>
+  );
+}
+
+const ScheduleTag = memo(function ScheduleTag({ schedule, viewMode, role, currentEmployeeId, onSelectSwap, onSave }) {
+  const tone = shiftTone(schedule);
+  const border = borderClass(schedule);
+  const canSwap = role === "EMPLOYEE" && currentEmployeeId && !schedule.is_reserve &&
+    Number(schedule.employee_id) !== Number(currentEmployeeId);
+  const adjustment = Number(schedule.adjustment) || 0;
+  const noteIcon = schedule.card_note && <ChatBubbleLeftEllipsisIcon className="h-3.5 w-3.5 shrink-0" aria-label="Có ghi chú" />;
+  const details = close => (
+    <ShiftDetails schedule={schedule} role={role} onSave={onSave}
+      swap={canSwap ? () => { close(); onSelectSwap(schedule); } : null} />
+  );
+
+  if (viewMode === "day") {
+    return (
+      <div className={`flex flex-wrap items-center gap-2 rounded-md border border-gray-200 border-l-4 ${border} bg-white shadow-sm`}>
+        <CalendarCard details={details} label={schedule.employee_name}
+          className="flex min-w-0 flex-1 flex-col gap-3 p-4 text-left sm:flex-row sm:items-center sm:justify-between">
+          <span className="flex min-w-0 items-center gap-3">
+            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-md bg-gray-950 text-white">
+              <UserIcon className="h-5 w-5" />
+            </span>
+            <span className="min-w-0">
+              <span className="flex items-center gap-1 text-base font-bold text-gray-950">
+                <span className="truncate">{schedule.employee_name}</span>{noteIcon}
+              </span>
+              <span className="mt-1 block text-sm font-medium text-gray-500">{schedule.shift_name}</span>
+            </span>
+          </span>
+          <span className="flex flex-wrap gap-2 text-sm font-bold">
+            <span className="inline-flex items-center gap-1 rounded-md bg-gray-100 px-3 py-2 text-gray-700">
+              <ClockIcon className="h-4 w-4" />
+              {formatTime(schedule.start_time)} - {formatTime(schedule.end_time)}
+            </span>
+            {(schedule.is_reserve || schedule.checked_in != null) && (
+              <span className="rounded-md bg-gray-100 px-3 py-2 text-gray-700">{borderLabel(schedule)}</span>
+            )}
+            {!!adjustment && <span className="rounded-md bg-gray-100 px-3 py-2 text-gray-700">{formatMoneyCompact(adjustment)}</span>}
+          </span>
+        </CalendarCard>
+        {canSwap && (
+          <button type="button" onClick={() => onSelectSwap(schedule)}
+            className="mr-4 inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-2 text-sm font-bold text-white">
+            <ArrowsRightLeftIcon className="h-4 w-4" /> Đổi ca
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <CalendarCard details={details} label={schedule.employee_name}
+      className={`qs-shift-tone w-full rounded-md border-l-4 ${border} px-2 py-1.5 text-left text-[11px] font-bold shadow-sm transition hover:shadow-md`}
+      style={toneStyle(tone)}>
       <span className="flex min-w-0 items-center gap-1.5">
-        <span
-          className="h-1.5 w-1.5 shrink-0 rounded-full"
-          style={{ backgroundColor: tone.dot }}
-        />
-        <span className="min-w-0 truncate">{label}</span>
-        {!schedule.is_reserve && adjustment !== 0 && (
-          <span
-            className={`ml-auto shrink-0 rounded px-1.5 py-0.5 text-[10px] font-black ${adjustment > 0 ? "bg-indigo-600 text-white" : "bg-red-700 text-white"}`}
-          >
+        <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: tone.dot }} />
+        <span className="min-w-0 truncate">{schedule.employee_name}{viewMode === "week" && " · " + schedule.shift_name}</span>
+        {noteIcon}
+        {!!adjustment && (
+          <span className={`ml-auto shrink-0 rounded px-1.5 py-0.5 text-[10px] font-black ${adjustment > 0 ? "bg-indigo-600 text-white" : "bg-red-700 text-white"}`}>
             {formatMoneyCompact(adjustment)}
           </span>
         )}
       </span>
-
       {schedule.is_reserve && (
         <span className="mt-1 inline-block rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-bold text-indigo-800">Dự phòng</span>
       )}
-      {role === "ADMIN" && (
-        <span className="pointer-events-none absolute bottom-[calc(100%+8px)] left-0 z-[999] hidden w-64 rounded-md border border-gray-200 bg-white p-3 text-xs font-medium text-gray-700 shadow-2xl ring-1 ring-gray-950/5 group-hover:block">
-          <span className="absolute -bottom-1.5 left-4 h-3 w-3 rotate-45 border-b border-r border-gray-200 bg-white" />
-          <span className="block font-bold text-gray-950">
-            {schedule.employee_name}
-          </span>
-          <span className="mt-1 block">{schedule.shift_name}</span>
-          <span className="mt-1 block">
-            {formatTime(schedule.start_time)} - {formatTime(schedule.end_time)}
-          </span>
-          <span className="mt-1 block text-gray-500">
-            {borderLabel(schedule, attendanceByScheduleId)}
-          </span>
-          {!schedule.is_reserve && adjustment !== 0 && (
-            <span
-              className={`mt-2 block font-bold ${adjustment > 0 ? "text-emerald-700" : "text-red-700"}`}
-            >
-              Thưởng/phạt: {formatMoneyCompact(adjustment)}
-            </span>
-          )}
-        </span>
-      )}
-    </button>
+    </CalendarCard>
   );
-}
+});
 
 function NoteTag({ note }) {
   const tone = toneFromHex(note.color);
 
   return (
-    <button
-      type="button"
-      title={note.title}
-      className="qs-shift-tone group relative z-0 w-full rounded-md px-2 py-1.5 text-left text-[11px] font-black shadow-sm transition hover:z-[1000] hover:-translate-y-0.5 hover:shadow-md focus:z-[1000]"
+    <CalendarCard label="Thông báo" details={() => (
+      <><strong>Thông báo</strong><div className="mt-1 whitespace-pre-wrap">{note.title}</div></>
+    )}
+      className="qs-shift-tone w-full rounded-md px-2 py-1.5 text-left text-[11px] font-black shadow-sm transition hover:shadow-md"
       style={toneStyle(tone)}
     >
       <span className="flex min-w-0 items-center gap-1.5">
@@ -375,12 +438,7 @@ function NoteTag({ note }) {
         />
         <span className="min-w-0 truncate">{note.title}</span>
       </span>
-      <span className="pointer-events-none absolute bottom-[calc(100%+8px)] left-0 z-[999] hidden w-64 rounded-md border border-gray-200 bg-white p-3 text-xs font-medium text-gray-700 shadow-2xl ring-1 ring-gray-950/5 group-hover:block group-focus:block">
-        <span className="absolute -bottom-1.5 left-4 h-3 w-3 rotate-45 border-b border-r border-gray-200 bg-white" />
-        <span className="block font-bold text-gray-950">Thông báo</span>
-        <span className="mt-1 block">{note.title}</span>
-      </span>
-    </button>
+    </CalendarCard>
   );
 }
 
@@ -390,12 +448,18 @@ function SupplementalTag({ request, role, onAccept, onDelete }) {
   const detail = `${request.shift_name} · ${formatTime(request.start_time)} - ${formatTime(request.end_time)}`;
 
   return (
-    <button
-      type="button"
-      onClick={() => (role === "ADMIN" ? onDelete(request) : onAccept(request))}
-      title={detail}
-      className="group relative z-0 w-full rounded-md border border-orange-500 bg-orange-50 px-2 py-1.5 text-left text-[11px] font-black text-orange-800 shadow-sm transition hover:z-[1000] hover:-translate-y-0.5 hover:shadow-md focus:z-[1000]"
-    >
+    <CalendarCard label="Đăng ký bổ sung" details={close => (
+      <>
+        <strong>Đăng ký bổ sung</strong>
+        <div>{detail}</div>
+        {request.role_name && <div>{request.role_name}</div>}
+        <button type="button" className="mt-2 rounded-lg bg-indigo-600 px-3 py-2 text-xs font-bold text-white"
+          onClick={() => { close(); if (role === "ADMIN") onDelete(request); else onAccept(request); }}>
+          {role === "ADMIN" ? "Xóa yêu cầu" : "Đăng ký"}
+        </button>
+      </>
+    )}
+      className="w-full rounded-md border border-orange-500 bg-orange-50 px-2 py-1.5 text-left text-[11px] font-black text-orange-800 shadow-sm transition hover:shadow-md">
       <span className="flex min-w-0 items-center gap-1.5">
         <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-orange-500" />
         <span className="min-w-0 truncate">{label}</span>
@@ -406,15 +470,7 @@ function SupplementalTag({ request, role, onAccept, onDelete }) {
           {request.shift_name}
         </span>
       </span>
-      <span className="pointer-events-none absolute bottom-[calc(100%+8px)] left-0 z-[999] hidden w-64 rounded-md border border-orange-500 bg-white p-3 text-xs font-medium text-gray-700 shadow-2xl ring-1 ring-gray-950/5 group-hover:block group-focus:block">
-        <span className="absolute -bottom-1.5 left-4 h-3 w-3 rotate-45 border-b border-r border-orange-500 bg-white" />
-        <span className="block font-bold text-orange-700">Đăng ký bổ sung</span>
-        <span className="mt-1 block">{detail}</span>
-        {request.role_name && (
-          <span className="mt-1 block text-gray-500">{request.role_name}</span>
-        )}
-      </span>
-    </button>
+    </CalendarCard>
   );
 }
 
@@ -759,13 +815,11 @@ function EmployeeSwapTab({ initialTarget, onClearInitialTarget }) {
 export default function ShiftsCalendar() {
   const role = getRole();
   const [schedules, setSchedules] = useState([]);
-  const [attendanceRecords, setAttendanceRecords] = useState([]);
   const [notes, setNotes] = useState([]);
   const [supplementalRequests, setSupplementalRequests] = useState([]);
   const [availableShifts, setAvailableShifts] = useState([]);
-  const [adjustments, setAdjustments] = useState([]);
   const { search } = useLocation();
-  const [activeTab, setActiveTab] = useState("calendar");
+  const [activeTab, setActiveTab] = useState(() => new URLSearchParams(search).has("swap") ? "swap" : "calendar");
   useEffect(() => {
     setActiveTab(new URLSearchParams(search).has("swap") ? "swap" : "calendar");
   }, [search]);
@@ -809,17 +863,11 @@ export default function ShiftsCalendar() {
       setLoading(true);
       const [
         scheduleRes,
-        attendanceRes,
         notesRes,
         supplementalRes,
-        adjustmentsRes,
       ] = await Promise.allSettled([
         axios.get(`${API_URL}/schedules/current`, {
-          params: { ...range, scope: "all" },
-          headers: authHeaders(), signal,
-        }),
-        axios.get(`${API_URL}/attendance/history`, {
-          params: range,
+          params: { ...range, calendar: 1 },
           headers: authHeaders(), signal,
         }),
         axios.get(`${API_URL}/schedules/notes`, {
@@ -830,20 +878,11 @@ export default function ShiftsCalendar() {
           params: range,
           headers: authHeaders(), signal,
         }),
-        axios.get(`${API_URL}/payroll/adjustments`, {
-          params: range,
-          headers: authHeaders(), signal,
-        }),
       ]);
       if (signal.aborted) return;
 
       setSchedules(
         scheduleRes.status === "fulfilled" ? scheduleRes.value.data || [] : [],
-      );
-      setAttendanceRecords(
-        attendanceRes.status === "fulfilled"
-          ? attendanceRes.value.data?.records || []
-          : [],
       );
       setNotes(
         notesRes.status === "fulfilled" ? notesRes.value.data || [] : [],
@@ -853,28 +892,23 @@ export default function ShiftsCalendar() {
           ? supplementalRes.value.data || []
           : [],
       );
-      setAdjustments(
-        adjustmentsRes.status === "fulfilled"
-          ? adjustmentsRes.value.data || []
-          : [],
-      );
     } catch (err) {
       if (signal.aborted) return;
       console.error("[ShiftsCalendar] Load error:", err);
       setSchedules([]);
-      setAttendanceRecords([]);
       setNotes([]);
       setSupplementalRequests([]);
-      setAdjustments([]);
     } finally {
       if (!signal.aborted) setLoading(false);
     }
   }, [range]);
 
+  const viewingSwap = activeTab === "swap" && role === "EMPLOYEE";
   useEffect(() => {
+    if (viewingSwap) return;
     fetchSchedules();
     return () => pendingRange.current?.abort();
-  }, [fetchSchedules]);
+  }, [fetchSchedules, viewingSwap]);
 
   useEffect(() => {
     if (role !== "EMPLOYEE" || currentEmployeeId) return;
@@ -884,42 +918,11 @@ export default function ShiftsCalendar() {
   }, [role, currentEmployeeId]);
 
   const schedulesByDate = useMemo(
-    () => groupSchedulesByDate(schedules),
+    () => groupByDate(schedules),
     [schedules],
   );
-  const notesByDate = useMemo(() => {
-    return notes.reduce((map, note) => {
-      const current = map.get(note.work_date) || [];
-      current.push(note);
-      map.set(note.work_date, current);
-      return map;
-    }, new Map());
-  }, [notes]);
-  const supplementalByDate = useMemo(() => {
-    return supplementalRequests.reduce((map, request) => {
-      const current = map.get(request.work_date) || [];
-      current.push(request);
-      current.sort((a, b) => shiftMinutes(a) - shiftMinutes(b));
-      map.set(request.work_date, current);
-      return map;
-    }, new Map());
-  }, [supplementalRequests]);
-  const adjustmentsByEmployeeDate = useMemo(() => {
-    return adjustments.reduce((map, item) => {
-      const key = `${item.employee_id}-${item.work_date}`;
-      const signed =
-        item.type === "PENALTY"
-          ? -Number(item.amount || 0)
-          : Number(item.amount || 0);
-      map.set(key, (map.get(key) || 0) + signed);
-      return map;
-    }, new Map());
-  }, [adjustments]);
-  const attendanceByScheduleId = useMemo(() => {
-    return new Map(
-      attendanceRecords.map((record) => [Number(record.schedule_id), record]),
-    );
-  }, [attendanceRecords]);
+  const notesByDate = useMemo(() => groupByDate(notes), [notes]);
+  const supplementalByDate = useMemo(() => groupByDate(supplementalRequests), [supplementalRequests]);
 
   const visibleDates = useMemo(() => {
     if (viewMode === "day") return [cursorDate];
@@ -927,16 +930,7 @@ export default function ShiftsCalendar() {
     return monthCells(cursorDate);
   }, [cursorDate, viewMode]);
 
-  const visibleSchedules = useMemo(() => {
-    const start = new Date(`${range.startDate}T00:00:00`);
-    const end = new Date(`${range.endDate}T23:59:59`);
-    return schedules
-      .filter((schedule) => {
-        const date = new Date(`${schedule.work_date}T00:00:00`);
-        return date >= start && date <= end;
-      })
-      .sort((a, b) => scheduleStart(a) - scheduleStart(b));
-  }, [range, schedules]);
+  const visibleSchedules = schedulesByDate.get(dateKey(cursorDate)) || [];
 
   const exportDefaultRange = useMemo(() => {
     if (viewMode !== "month") return range;
@@ -1133,6 +1127,16 @@ export default function ShiftsCalendar() {
     }
   };
 
+  const saveCardNote = useCallback(async (id, card_note) => {
+    const { data } = await axios.put(API_URL + "/schedules/" + id + "/note", { card_note }, { headers: authHeaders() });
+    setSchedules(rows => rows.map(row => row.schedule_id === id ? { ...row, ...data } : row));
+  }, []);
+
+  const renderSchedule = schedule => (
+    <ScheduleTag key={schedule.schedule_id} schedule={schedule} viewMode={viewMode} role={role}
+      currentEmployeeId={currentEmployeeId} onSelectSwap={setSwapCandidate} onSave={saveCardNote} />
+  );
+
   const renderDayCell = (date) => {
     const key = dateKey(date);
     const items = schedulesByDate.get(key) || [];
@@ -1144,7 +1148,7 @@ export default function ShiftsCalendar() {
     return (
       <div
         key={key}
-        className={`relative z-0 min-h-[132px] overflow-visible rounded-md border border-gray-200 bg-white p-2 hover:z-[900] ${
+        className={`min-h-[132px] rounded-md border border-gray-200 bg-white p-2 ${
           viewMode === "month" && !isCurrentMonth
             ? "bg-gray-50 text-gray-400"
             : ""
@@ -1185,18 +1189,7 @@ export default function ShiftsCalendar() {
               Trống
             </div>
           ) : (
-            items.map((schedule) => (
-              <ScheduleTag
-                key={schedule.schedule_id}
-                schedule={schedule}
-                viewMode={viewMode}
-                role={role}
-                currentEmployeeId={currentEmployeeId}
-                attendanceByScheduleId={attendanceByScheduleId}
-                adjustmentsByEmployeeDate={adjustmentsByEmployeeDate}
-                onSelectSwap={setSwapCandidate}
-              />
-            ))
+            items.map(renderSchedule)
           )}
         </div>
       </div>
@@ -1266,14 +1259,15 @@ export default function ShiftsCalendar() {
           </div>
       } />
 
-      {activeTab === "swap" && role === "EMPLOYEE" ? (
+      {viewingSwap ? (
         <EmployeeSwapTab
           initialTarget={selectedSwapTarget}
           onClearInitialTarget={() => setSelectedSwapTarget(null)}
         />
       ) : (
+        <CalendarCards>
         <div className="space-y-4 rounded-md border border-gray-200 bg-white p-3 shadow-sm sm:p-4">
-          <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+          <div className="flex flex-col gap-3 2xl:flex-row 2xl:items-center 2xl:justify-between">
             <div className="flex items-center gap-1 sm:gap-2">
               <button
                 type="button"
@@ -1373,66 +1367,7 @@ export default function ShiftsCalendar() {
                   Không có ca trong ngày này
                 </div>
               ) : (
-                visibleSchedules.map((schedule) => {
-                  const canRequestSwap =
-                    role === "EMPLOYEE" &&
-                    currentEmployeeId &&
-                    !schedule.is_reserve && Number(schedule.employee_id) !== Number(currentEmployeeId);
-                  const adjustment =
-                    adjustmentsByEmployeeDate.get(
-                      `${schedule.employee_id}-${schedule.work_date}`,
-                    ) || 0;
-
-                  return (
-                    <div
-                      key={schedule.schedule_id}
-                      className={`rounded-md border border-gray-200 border-l-4 ${borderClass(schedule, attendanceByScheduleId)} bg-white p-4 shadow-sm`}
-                    >
-                      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                        <div className="flex min-w-0 items-center gap-3">
-                          <div className="flex h-11 w-11 items-center justify-center rounded-md bg-gray-950 text-white">
-                            <UserIcon className="h-5 w-5" />
-                          </div>
-                          <div className="min-w-0">
-                            <div className="truncate text-base font-bold text-gray-950">
-                              {schedule.employee_name}
-                            </div>
-                            <div className="mt-1 text-sm font-medium text-gray-500">
-                              {schedule.shift_name}
-                            </div>
-                          </div>
-                        </div>
-                        <div className="flex flex-wrap gap-2 text-sm font-bold">
-                          <span className="inline-flex items-center gap-1 rounded-md bg-gray-100 px-3 py-2 text-gray-700">
-                            <ClockIcon className="h-4 w-4" />
-                            {formatTime(schedule.start_time)} -{" "}
-                            {formatTime(schedule.end_time)}
-                          </span>
-                          <span className="rounded-md bg-gray-100 px-3 py-2 text-gray-700">
-                            {borderLabel(schedule, attendanceByScheduleId)}
-                          </span>
-                          {!schedule.is_reserve && adjustment !== 0 && (
-                            <span
-                              className={`rounded-md px-3 py-2 ${adjustment > 0 ? "bg-emerald-50 text-emerald-700" : "bg-red-50 text-red-700"}`}
-                            >
-                              {formatMoneyCompact(adjustment)}
-                            </span>
-                          )}
-                          {canRequestSwap && (
-                            <button
-                              type="button"
-                              onClick={() => setSwapCandidate(schedule)}
-                              className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-2 text-white transition hover:bg-indigo-700"
-                            >
-                              <ArrowsRightLeftIcon className="h-4 w-4" />
-                              Đổi ca
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })
+                visibleSchedules.map(renderSchedule)
               )}
             </div>
           ) : (
@@ -1452,6 +1387,7 @@ export default function ShiftsCalendar() {
             </>
           )}
         </div>
+        </CalendarCards>
       )}
 
       <ScheduleExportModal

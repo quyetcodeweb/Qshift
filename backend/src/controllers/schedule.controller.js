@@ -225,6 +225,7 @@ export async function getCurrentSchedules(req, res) {
     }
 
     const scheduleFilters = {
+      calendarUser: req.query.calendar === "1" ? req.user : null,
       month: allMonths ? null : month,
       year: allYears ? null : year,
       startDate,
@@ -235,6 +236,21 @@ export async function getCurrentSchedules(req, res) {
     console.error("[getCurrentSchedules] Error:", error);
     res.status(500).json({ message: error.message });
   }
+}
+
+export async function updateScheduleCardNote(req, res) {
+  const id = Number(req.params.id);
+  const note = req.body?.card_note;
+  if (!Number.isInteger(id) || id < 1 || id > 2147483647 ||
+      typeof note !== "string" || note.length > 2000 || note.includes("\0")) {
+    return res.status(400).json({ message: "Ca hoặc ghi chú không hợp lệ. Ghi chú tối đa 2.000 ký tự." });
+  }
+  const { rows: [card] } = await database.query(
+    `UPDATE schedules SET card_note = $2, updated_at = now()
+     WHERE schedule_id = $1 AND status IN ('PUBLISHED', 'RESERVE')
+     RETURNING schedule_id, card_note`, [id, note.trim() || null]);
+  if (!card) return res.status(404).json({ message: "Ca này không còn trên lịch chung." });
+  res.json(card);
 }
 
 export async function getScheduleNotes(req, res) {
@@ -543,6 +559,7 @@ export async function deleteSupplementalRequest(req, res) {
 }
 
 async function getSchedulesByFilters({
+  calendarUser,
   employeeId,
   month,
   year,
@@ -581,6 +598,20 @@ async function getSchedulesByFilters({
     ? `WHERE ${conditions.join(" AND ")}`
     : "";
 
+  // Only the calendar needs these indicators. Match the visibility of history and payroll.
+  let indicators = "";
+  if (calendarUser) {
+    const visible = calendarUser.role === "ADMIN" ? "TRUE" : `e.user_id = $${params.push(calendarUser.user_id)}`;
+    indicators = `,
+      s.card_note,
+      CASE WHEN s.status = 'PUBLISHED' AND ${visible}
+        THEN EXISTS (SELECT 1 FROM attendance a WHERE a.schedule_id = s.schedule_id AND a.check_in IS NOT NULL)
+      END AS checked_in,
+      CASE WHEN s.status = 'PUBLISHED' AND ${visible}
+        THEN (SELECT SUM(CASE WHEN pa.type = 'PENALTY' THEN -pa.amount ELSE pa.amount END)
+              FROM payroll_adjustments pa WHERE pa.employee_id = s.employee_id AND pa.work_date = s.work_date)
+      END AS adjustment`;
+  }
   const { rows: schedules } = await database.query(
     `SELECT 
       s.schedule_id,
@@ -592,7 +623,7 @@ async function getSchedulesByFilters({
       TO_CHAR(sh.start_time, 'HH24:MI:SS') as start_time,
       TO_CHAR(sh.end_time, 'HH24:MI:SS') as end_time,
       TO_CHAR(s.work_date, 'YYYY-MM-DD') as work_date,
-      s.status, s.status = 'RESERVE' AS is_reserve
+      s.status, s.status = 'RESERVE' AS is_reserve ${indicators}
     FROM schedules s
     LEFT JOIN employees e ON s.employee_id = e.employee_id
     LEFT JOIN shifts sh ON s.shift_id = sh.shift_id

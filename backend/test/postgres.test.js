@@ -60,7 +60,7 @@ test("Qshift API with an isolated PostgreSQL schema", async t => {
   await client.query("UPDATE market_policy SET require_review=true");
   await applySchema(client);
   assert.deepEqual((await client.query("SELECT version FROM qshift_migrations ORDER BY version"))
-    .rows.map((row) => row.version), [1, 2, 3, 4, 5, 6, 7, 8]);
+    .rows.map((row) => row.version), [1, 2, 3, 4, 5, 6, 7, 8, 9]);
 
   // All requests use the outer transaction, including API transactions via savepoints.
   const commands = { BEGIN: "SAVEPOINT api", COMMIT: "RELEASE SAVEPOINT api", ROLLBACK: "ROLLBACK TO SAVEPOINT api" };
@@ -420,6 +420,40 @@ test("Qshift API with an isolated PostgreSQL schema", async t => {
     assert.equal(calendar.length, 2);
     const backup = calendar.find(row => row.is_reserve);
     assert.equal(backup.employee_id, b.employee_id);
+    await t.test("shared card notes and private calendar indicators", async () => {
+      await query("SAVEPOINT calendar_notes");
+      const primary = calendar.find(row => !row.is_reserve);
+      const path = "/schedules/" + primary.schedule_id + "/note";
+      const cards = token => api("/schedules/current" + queryPeriod + "&calendar=1", "GET", undefined, token);
+      const read = async token => (await cards(token)).find(row => !row.is_reserve);
+      const note = "Bàn giao\nChìa khóa 🔑";
+      await api(path, "PUT", {card_note:note}, alice, 403);
+      await api(path, "PUT", {card_note:123}, admin, 400);
+      await api(path, "PUT", {card_note:"a".repeat(2001)}, admin, 400);
+      await api("/schedules/2147483647/note", "PUT", {card_note:note}, admin, 404);
+      await api(path, "PUT", {card_note:" " + note + " "});
+      await api("/schedules/" + backup.schedule_id + "/note", "PUT", {card_note:"Dự phòng"});
+      await query("INSERT INTO payroll_adjustments(employee_id,work_date,type,amount) VALUES ($1,$2,'BONUS',5000),($1,$2,'PENALTY',1000)",
+        [primary.employee_id,work_date]);
+      await query("INSERT INTO attendance(employee_id,schedule_id,check_in) VALUES ($1,$2,now())", [primary.employee_id, primary.schedule_id]);
+      assert.equal((await cards(alice)).find(row => row.is_reserve).card_note, "Dự phòng");
+      const other = await read(bob);
+      assert.equal(other.card_note, note);
+      assert.equal(other.adjustment, null);
+      assert.equal(other.checked_in, null);
+      for (const token of [alice, admin]) {
+        const own = await read(token);
+        assert.equal(own.checked_in, true);
+        assert.equal(Number(own.adjustment), 4000);
+      }
+      await api(path, "PUT", {card_note:"Đã bàn giao"});
+      assert.equal((await read(bob)).card_note, "Đã bàn giao");
+      await api(path, "PUT", {card_note:"  "});
+      assert.equal((await read(alice)).card_note, null);
+      await query("UPDATE schedules SET status='DRAFT' WHERE schedule_id=$1", [primary.schedule_id]);
+      await api(path, "PUT", {card_note:note}, admin, 404);
+      await query("ROLLBACK TO SAVEPOINT calendar_notes");
+    });
     const getBobStats = async () => (await api("/schedules/stats" + queryPeriod)).stats.find(r => r.employee_id === b.employee_id);
     assert.equal((await getBobStats()).total_shifts, 0);
     assert.equal((await getBobStats()).total_hours, "0.00");

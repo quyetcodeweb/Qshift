@@ -11,6 +11,7 @@ import {
   saveDraft,
   publishSchedule,
   getCurrentSchedules,
+  updateScheduleCardNote,
   createScheduleNote,
   createSupplementalRequest,
   acceptSupplementalRequest,
@@ -55,6 +56,7 @@ router.delete("/draft/:id", verifyToken, verifyAdmin, deleteDraft);
 
 // Public routes
 router.get("/current", verifyToken, getCurrentSchedules);
+router.put("/:id/note", verifyToken, verifyAdmin, updateScheduleCardNote);
 router.get("/notes", verifyToken, getScheduleNotes);
 router.post("/notes", verifyToken, createScheduleNote);
 router.get("/supplemental-requests", verifyToken, getSupplementalRequests);
