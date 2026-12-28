@@ -30,3 +30,11 @@ test("QQ receives reserve flags for conflict detection and shift counts", () => 
   const body = previewRequest({ ...schedule, generated_shifts: [{ ...row, is_reserve: true }] }, "Số ca");
   assert.equal(body.generated_shifts[0].is_reserve, true);
 });
+
+test("only the selected indexes are removed from the original preview", () => {
+  const snapshot = { ...schedule, generated_shifts: [row, { ...row, is_reserve:true }, { ...row, employee_id:2 }] };
+  const edited = applyPreview(snapshot, snapshot, [{ index:1 }], true);
+  assert.deepEqual(edited.generated_shifts,[row,snapshot.generated_shifts[2]]);
+  assert.equal(applyPreview(edited, snapshot, [{ index:0 }], true), edited);
+  assert.equal(snapshot.generated_shifts.length,3);
+});

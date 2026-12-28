@@ -28,3 +28,25 @@ export function pulse(context) {
   tone.stop(at + 0.7);
   return () => { tone.disconnect(); volume.disconnect(); };
 }
+
+export const tracks = [
+  { id: "sunrise", name: "Bình minh", style: "Piano và chuông trong trẻo" },
+  { id: "island", name: "Nắng biển", style: "Giai điệu vui tươi" },
+  { id: "spark", name: "Bật dậy", style: "Nhịp nhanh, mạnh mẽ" },
+];
+export const trackKey = id => alarmKey(id) + ".track";
+export function selectedTrack(userId) {
+  try {
+    const value = localStorage.getItem(trackKey(userId));
+    return tracks.find(track => track.id === value) || tracks[0];
+  } catch { return tracks[0]; }
+}
+
+export function loopTrack(context, buffer) {
+  const source = context.createBufferSource();
+  source.buffer = buffer;
+  source.loop = true;
+  source.connect(context.destination);
+  source.start();
+  return () => { source.stop(); source.disconnect(); };
+}

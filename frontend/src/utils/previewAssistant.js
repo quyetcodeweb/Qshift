@@ -16,7 +16,9 @@ export function previewRequest(schedule, message, employeeId, allowUnregistered)
   };
 }
 
-export function applyPreview(current, snapshot, additions) {
-  if (current !== snapshot || !additions.length) return current;
-  return { ...current, generated_shifts: current.generated_shifts.concat(additions) };
+export function applyPreview(current, snapshot, changes, remove = false) {
+  if (current !== snapshot || !changes.length) return current;
+  if (!remove) return { ...current, generated_shifts: current.generated_shifts.concat(changes) };
+  const indexes = new Set(changes.map(row => row.index));
+  return { ...current, generated_shifts: current.generated_shifts.filter((_, index) => !indexes.has(index)) };
 }

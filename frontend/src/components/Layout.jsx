@@ -1,3 +1,4 @@
+import InstallApp from "./InstallApp";
 import "./employeeView.css";
 import ThemeSwitch from "./ThemeSwitch";
 import ShiftAlarm from "./ShiftAlarm";
@@ -273,12 +274,11 @@ export default function Layout() {
       <div className="flex min-w-0 flex-1 flex-col lg:min-h-0">
         <header className="sticky top-0 z-20 flex h-16 items-center justify-between border-b border-slate-200 bg-white/95 px-4 backdrop-blur lg:hidden">
           <Link to="/" className="flex items-center gap-2 font-bold text-slate-950">
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-600 text-sm text-white">
-              Q
-            </span>
+            <img src="/qq-192.png" alt="" className="h-8 w-8 rounded-lg" />
             QShift
           </Link>
           <div className="flex items-center gap-1">
+            <InstallApp compact />
             <ThemeSwitch />
             <Link
               to="/notifications"

@@ -1,6 +1,6 @@
 /* global clients */
-const cacheName = "qshift-offline-v2";
-const assets = ["/offline.html", "/offline.js", "/qshift-192.png"];
+const cacheName = "qshift-offline-v3";
+const assets = ["/offline.html", "/offline.js", "/qq-192.png"];
 self.addEventListener("install", event => {
   event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(assets)).then(() => self.skipWaiting()));
 });
@@ -29,7 +29,7 @@ self.addEventListener("push", event => {
     const tag = payload.tag || "updates";
     const body = payload.body || "Bạn có thông báo mới.";
     await self.registration.showNotification(title, {
-      body, icon: "/qshift-192.png", tag, data: payload.path,
+      body, icon: "/qq-192.png", tag, data: payload.path,
       ...(tag.startsWith("soon:") ? { requireInteraction: true, renotify: true } : {}),
     });
     // A successful push request at the provider alone cannot confirm device receipt.

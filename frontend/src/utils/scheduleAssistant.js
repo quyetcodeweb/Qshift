@@ -7,7 +7,7 @@ export function applyInput(config, scope, entries) {
     staffing = setValue(staffing, id, scope, count);
     if (Object.keys(rules).length) plan = setValue(plan, id, scope, rules);
   }
-  return { staffing, plan };
+  return { ...config, staffing, plan };
 }
 
 export function assistantSummary(config, shifts, period) {

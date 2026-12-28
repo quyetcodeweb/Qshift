@@ -273,7 +273,7 @@ function ExportPreviewTable({
   );
 }
 
-export default function ScheduleExportModal({ open, onClose, initialRange }) {
+export default function ScheduleExportModal({ open, onClose, initialRange, draft }) {
   const [startDate, setStartDate] = useState(initialRange?.startDate || "");
   const [endDate, setEndDate] = useState(initialRange?.endDate || "");
   const [layout, setLayout] = useState(getStoredLayout);
@@ -307,7 +307,7 @@ export default function ScheduleExportModal({ open, onClose, initialRange }) {
       try {
         const response = await axios.post(
           `${API_URL}/schedules/export/preview`,
-          { startDate, endDate, layout },
+          { startDate, endDate, layout, draft },
           { headers: authHeaders(), signal: controller.signal },
         );
         setPreview(response.data);
@@ -327,7 +327,7 @@ export default function ScheduleExportModal({ open, onClose, initialRange }) {
       controller.abort();
       window.clearTimeout(timeoutId);
     };
-  }, [endDate, layout, open, startDate]);
+  }, [endDate, layout, open, startDate, draft]);
 
   const pages = useMemo(() => {
     if (!preview?.days?.length) return [];
@@ -367,7 +367,7 @@ export default function ScheduleExportModal({ open, onClose, initialRange }) {
     try {
       const response = await axios.post(
         `${API_URL}/schedules/export`,
-        { startDate, endDate, layout },
+        { startDate, endDate, layout, draft },
         {
           headers: authHeaders(),
           responseType: "blob",
@@ -380,7 +380,7 @@ export default function ScheduleExportModal({ open, onClose, initialRange }) {
       );
       const anchor = document.createElement("a");
       anchor.href = url;
-      anchor.download = `lich-lam-viec_${startDate}_${endDate}.xlsx`;
+      anchor.download = `${draft ? "lich-xem-truoc" : "lich-lam-viec"}_${startDate}_${endDate}.xlsx`;
       document.body.appendChild(anchor);
       anchor.click();
       anchor.remove();
@@ -412,8 +412,8 @@ export default function ScheduleExportModal({ open, onClose, initialRange }) {
   return (
     <AnimatePresence>
       {open && (
-        <PopupOverlay className="qs-overlay fixed inset-0 z-50 flex items-end justify-center bg-gray-950/45 p-0 sm:items-center sm:p-4">
-          <PopupPanel as="section"
+        <PopupOverlay className={draft ? "relative" : "qs-overlay fixed inset-0 z-50 flex items-end justify-center bg-gray-950/45 p-0 sm:items-center sm:p-4"}>
+          <PopupPanel as="section" style={draft ? { height: "88dvh" } : undefined}
             className="relative flex h-[100dvh] min-h-0 w-full max-w-[1440px] flex-col overflow-hidden rounded-t-2xl bg-gray-50 shadow-2xl sm:h-[calc(100dvh-2rem)] sm:rounded-2xl"
             role="dialog"
             aria-modal="true"
@@ -436,13 +436,15 @@ export default function ScheduleExportModal({ open, onClose, initialRange }) {
                 <aside className="border-b border-gray-200 bg-white p-4 pt-5 sm:p-6 lg:border-b-0 lg:border-r">
                   <section>
                     <h3 className="text-sm font-bold text-gray-950">
-                      Phạm vi xuất
+                      {draft ? "Xuất lịch xem trước" : "Phạm vi xuất"}
                     </h3>
+                    {draft && <p className="mt-2 text-xs leading-5 text-slate-600">Mỗi dấu <strong>?</strong> là một vị trí chính còn thiếu. Chỉ hiển thị dự phòng đã xếp. Xuất file không công bố lịch.</p>}
                     <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-1">
                       <label className="block text-sm font-semibold text-gray-700">
                         Từ ngày
                         <input
                           type="date"
+                          min={draft?.startDate}
                           value={startDate}
                           max={endDate || undefined}
                           onChange={(event) => setStartDate(event.target.value)}
@@ -453,6 +455,7 @@ export default function ScheduleExportModal({ open, onClose, initialRange }) {
                         Đến ngày
                         <input
                           type="date"
+                          max={draft?.endDate}
                           value={endDate}
                           min={startDate || undefined}
                           onChange={(event) => setEndDate(event.target.value)}

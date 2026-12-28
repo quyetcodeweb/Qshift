@@ -1,3 +1,4 @@
+import ReserveCountField from "./ReserveCountField";
 import { useEffect, useMemo, useState } from "react";
 import { ArrowLeftIcon, XMarkIcon } from "@heroicons/react/24/outline";
 import api from "../services/api";
@@ -13,12 +14,13 @@ import { applyInput, assistantSummary } from "../utils/scheduleAssistant";
 const field = "min-w-0 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100";
 const button = "rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 transition hover:border-indigo-400 hover:text-indigo-700 disabled:opacity-50";
 const primary = "rounded-lg bg-indigo-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-800 disabled:cursor-not-allowed disabled:opacity-50";
-const steps = ["Thời gian", "Chọn mẫu", "Số người", "Vai trò", "Kiểm tra"];
+const steps = ["Thời gian", "Chọn mẫu", "Số người", "Vai trò", "Dự phòng", "Kiểm tra"];
 const questions = [
   "Bạn muốn xếp lịch cho tháng nào?",
   "Bạn có muốn dùng mẫu đã lưu không?",
   "Mỗi ca cần bao nhiêu người?",
   "Mỗi ca cần những vai trò nào?",
+  "Mỗi ca cần thêm bao nhiêu nhân viên dự phòng?",
   "Bạn muốn mình tạo lịch theo cấu hình này chứ?",
 ];
 const blank = { staffing: emptyPlan, plan: emptyPlan };
@@ -56,7 +58,7 @@ function RegistrationCheck({ shifts, summary, plan }) {
 }
 
 export default function ScheduleAssistant({
-  period, setup, shifts, roles, loading, onExit, onAccept,
+  period, setup, shifts, roles, defaultReserves, loading, onExit, onAccept,
 }) {
   const [step, setStep] = useState(0);
   const [target, setTarget] = useState(period);
@@ -90,7 +92,7 @@ export default function ScheduleAssistant({
   }
 
   function choose(next, name, review, ignored = []) {
-    setConfig(next);
+    setConfig({ ...next, reserveCount: existing?.reserveCount ?? defaultReserves });
     setSource(name);
     setScope("");
     setMessage("");
@@ -135,10 +137,10 @@ export default function ScheduleAssistant({
   return (
     <section aria-label="Xếp lịch cùng QQ" className="flex max-h-[88dvh] flex-col bg-white font-sans text-slate-900">
       <header className="qq-assist-header flex items-center gap-3 border-b border-slate-200 px-4 py-3 sm:px-6">
-        <QQ mood={busy || loading ? "thinking" : step === 0 ? "hello" : message ? "listening" : step === 4 && summary.total && !summary.warning && !notice ? "happy" : "idle"} size={52} />
+        <QQ mood={busy || loading ? "thinking" : step === 0 ? "hello" : message ? "listening" : step === 5 && summary.total && !summary.warning && !notice ? "happy" : "idle"} size={52} />
         <div className="flex-1">
           <h2 className="font-bold text-slate-950">QQ · Trợ lý xếp lịch</h2>
-          <p className="text-xs text-slate-500">Bước {step + 1}/5 · {steps[step]} {step > 0 && ` · Tháng ${summary.month}/${summary.year}`}</p>
+          <p className="text-xs text-slate-500">Bước {step + 1}/{steps.length} · {steps[step]} {step > 0 && ` · Tháng ${summary.month}/${summary.year}`}</p>
         </div>
         <button type="button" className={button} onClick={onExit} disabled={loading} aria-label="Đóng trợ lý">
           <XMarkIcon className="h-5 w-5" />
@@ -174,7 +176,7 @@ export default function ScheduleAssistant({
                 <button type="button" className={`${button} flex flex-wrap items-center justify-between gap-2 text-left`}
                   key={item.template_id} onClick={() => chooseTemplate(item)}>
                   <span className="break-all">{item.name}</span>
-                  <span className="text-xs font-medium text-indigo-700">{item.plan.staffing ? "Số người và vai trò → Kiểm tra" : "Chỉ vai trò → Nhập số người"}</span>
+                  <span className="text-xs font-medium text-indigo-700">{item.plan.staffing ? "Số người và vai trò → Dự phòng" : "Chỉ vai trò → Nhập số người"}</span>
                 </button>
               ))}
             </div>
@@ -266,8 +268,12 @@ export default function ScheduleAssistant({
             </fieldset>
           )}
           {step === 4 && (
+            <ReserveCountField monthly value={config.reserveCount ?? defaultReserves}
+              onChange={reserveCount => setConfig(prev => ({ ...prev, reserveCount }))} />
+          )}
+          {step === 5 && (
             <div className="space-y-3 text-sm">
-              <p className="font-semibold">{summary.days} ngày có nhu cầu · {summary.total} vị trí cần xếp</p>
+              <p className="font-semibold">{summary.days} ngày có nhu cầu · {summary.total} vị trí chính · {config.reserveCount ?? defaultReserves} dự phòng mỗi ca</p>
               <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white px-4">
                 {summary.rows.map(({ shift, scope: key, count, rules }) => (
                   <div className="py-3" key={shift.shift_id + "_" + key}>
@@ -283,14 +289,14 @@ export default function ScheduleAssistant({
             </div>
           )}
           {step >= 2 && summary.warning && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{summary.warning}</p>}
-          {step === 4 && !summary.total && <p role="alert" className="text-sm text-amber-800">Hãy nhập số người cho ít nhất một ca.</p>}
+          {step === 5 && !summary.total && <p role="alert" className="text-sm text-amber-800">Hãy nhập số người cho ít nhất một ca.</p>}
           {notice && step !== 2 && <p role="status" className="qq-received rounded-lg bg-indigo-50 p-3 text-sm text-indigo-900"><QQAnswer>{notice}</QQAnswer></p>}
         </div>
       </div>
       <footer className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-200 p-4">
         {step > 0 && <button type="button" className={`${button} mr-auto flex items-center gap-1`} disabled={busy || loading}
           onClick={() => go(step - 1)}><ArrowLeftIcon className="h-4 w-4" /> Quay lại</button>}
-        {step === 4 ? (
+        {step === 5 ? (
           <>
             <button type="button" disabled={loading} className={button} onClick={() => accept(false)}>Mở trong bảng</button>
             <button type="button" disabled={loading || !summary.total || Boolean(summary.warning)} className={primary}
@@ -302,7 +308,7 @@ export default function ScheduleAssistant({
               if (step === 2 && message.trim()) return interpret();
               if (step === 2 && !summary.total) return setNotice("Bạn cần nhập số người cho ít nhất một ca.");
               go(step + 1);
-            }}>{step === 3 ? "Kiểm tra nhu cầu" : "Tiếp tục"}</button>
+            }}>{step === 4 ? "Kiểm tra nhu cầu" : "Tiếp tục"}</button>
         )}
       </footer>
     </section>

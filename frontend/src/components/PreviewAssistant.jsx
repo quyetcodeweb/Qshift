@@ -6,6 +6,8 @@ import { previewRequest } from "../utils/previewAssistant";
 import { QQ, QQAnswer, QQSendIcon, QQThinking } from "./QQ";
 
 const prompts = [
+  "Thêm Hiền vào ca tối ngày 15",
+  "Xóa Hiền khỏi bảng ngày 15",
   "Liệt kê các ca còn thiếu",
   "Bù các ca thiếu bằng người đã đăng ký",
   "Kiểm tra trùng giờ",
@@ -35,7 +37,7 @@ export default function PreviewAssistant({ schedule, onClose, onApply }) {
         previewRequest(schedule, text.trim(), employeeId, allowUnregistered),
         { signal: controller.signal });
       setResult({ ...data, snapshot: schedule, employeeId });
-      setSelected((data.additions || []).map(row => row.registered));
+      setSelected(data.removals?.map(() => true) ?? (data.additions || []).map(row => row.registered));
     } catch (error) {
       if (!controller.signal.aborted) setResult({
         answer: error.response?.data?.message || "Chưa kết nối được với QQ. Bạn thử lại nhé.",
@@ -45,16 +47,17 @@ export default function PreviewAssistant({ schedule, onClose, onApply }) {
     }
   }
 
-  const additions = result?.additions || [];
-  const chosen = additions.filter((_, i) => selected[i]);
-  const unregistered = chosen.filter(row => !row.registered).length;
+  const removing = Boolean(result?.removals);
+  const changes = result?.removals ?? result?.additions ?? [];
+  const chosen = changes.filter((_, i) => selected[i]);
+  const unregistered = removing ? 0 : chosen.filter(row => !row.registered).length;
   const stale = result?.snapshot && result.snapshot !== schedule;
 
   return (
     <div className="flex max-h-[90dvh] min-h-0 flex-col bg-white text-sm text-slate-800">
       <header className="qq-assist-header flex items-center justify-between gap-3 border-b border-slate-200 p-4">
         <div className="flex items-center gap-3">
-          <QQ mood={busy ? "thinking" : additions.length ? "happy" : message ? "listening" : "hello"} size={52} />
+          <QQ mood={busy ? "thinking" : changes.length ? "happy" : message ? "listening" : "hello"} size={52} />
           <div>
             <h2 className="text-base font-bold">QQ · Hỗ trợ chỉnh lịch</h2>
             <p className="text-slate-600">Xem trước tháng {schedule.month}/{schedule.year}</p>
@@ -94,7 +97,7 @@ export default function PreviewAssistant({ schedule, onClose, onApply }) {
           </button>
         </form>
         <p className="mt-2 text-xs leading-5 text-slate-600">
-          QQ ưu tiên vai trò bắt buộc, chỉ đề xuất thêm vào chỗ trống và giữ nguyên các phân công hiện tại.
+          Ghi rõ tên, ngày và ca để thêm người. “Xóa Hiền khỏi bảng” sẽ chọn cả tháng, kể cả lượt dự phòng. QQ chỉ sửa sau khi bạn xác nhận.
         </p>
         <div role="status" className="mt-4 font-semibold text-indigo-900">
           {busy ? <QQThinking>QQ đang rà soát lịch và đăng ký ca</QQThinking>
@@ -108,14 +111,14 @@ export default function PreviewAssistant({ schedule, onClose, onApply }) {
                 {person.name} · NV {person.employee_id}
               </button>
             ))}
-            {additions.length > 0 && (
+            {changes.length > 0 && (
               <div className="qq-stagger mt-3 divide-y divide-slate-200 overflow-hidden rounded-lg border border-slate-200">
                 <label className="flex cursor-pointer items-center gap-3 bg-slate-50 px-3 py-2 font-semibold">
                   <input type="checkbox" checked={selected.every(Boolean)}
-                    onChange={e => setSelected(additions.map(() => e.target.checked))} />
-                  Chọn tất cả ({additions.length})
+                    onChange={e => setSelected(changes.map(() => e.target.checked))} />
+                  Chọn tất cả ({changes.length})
                 </label>
-                {additions.map((row, i) => (
+                {changes.map((row, i) => (
                   <label key={[row.work_date, row.shift_id, row.employee_id].join("_")}
                     className="flex cursor-pointer items-center gap-3 px-3 py-3 hover:bg-indigo-50">
                     <input type="checkbox" checked={selected[i] || false}
@@ -125,7 +128,9 @@ export default function PreviewAssistant({ schedule, onClose, onApply }) {
                       <span>{row.start_time.slice(0, 5)} – {row.end_time.slice(0, 5)}</span>
                       <span>{row.employee_name}{row.role_name && " · " + row.role_name}</span>
                     </span>
-                    {!row.registered && <span className="text-xs font-bold text-orange-800">Chưa đăng ký</span>}
+                    {row.is_reserve && <span className="text-indigo-700">Dự phòng</span>}
+                    {row.extra && <span className="text-amber-700">Ngoài nhu cầu</span>}
+                    {!removing && !row.registered && <span className="text-xs font-bold text-orange-800">Chưa đăng ký</span>}
                   </label>
                 ))}
               </div>
@@ -149,15 +154,15 @@ export default function PreviewAssistant({ schedule, onClose, onApply }) {
           </>
         )}
       </div>
-      {additions.length > 0 && !stale && (
+      {changes.length > 0 && !stale && (
         <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 p-4">
           <div>
             <p>Chỉ cập nhật bản xem trước. Bạn vẫn cần lưu hoặc công bố sau.</p>
             {unregistered > 0 && <p className="font-bold text-orange-800">Đã chọn {unregistered} lượt chưa đăng ký.</p>}
           </div>
           <button type="button" className={primary} disabled={!chosen.length}
-            onClick={() => onApply(result.snapshot, chosen)}>
-            Áp dụng {chosen.length} lượt
+            onClick={() => onApply(result.snapshot, chosen, removing)}>
+            {removing ? "Xóa" : "Áp dụng"} {chosen.length} lượt
           </button>
         </footer>
       )}

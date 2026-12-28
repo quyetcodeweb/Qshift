@@ -140,3 +140,31 @@ test("a reserve occupies time without covering the shift or counting as work", (
   const general = { ...preview, assignment_details:{ [day+"_10"]:{ required:1 } } };
   assert.equal(planPreview(general, { action:"fill", person:employees[1] }, data).additions.length, 0);
 });
+
+test("QQ scopes removals to the named employee, dates and shifts, including backups", async () => {
+  const edited = { ...input, generated_shifts:[row(1), row(2), { ...row(1, first), is_reserve:true }, row(1, first, 11)] };
+  const remove = async message => planPreview(edited, await parse(message), data).removals;
+  assert.deepEqual((await remove("Xóa nhân viên Hiền ra khỏi bảng")).map(r => r.index), [3,2,0]);
+  assert.deepEqual((await remove("Xóa Hiền khỏi bảng ngày 31")).map(r => r.index), [0]);
+  assert.deepEqual((await remove("Xóa Hiền ca tối ngày 1")).map(r => r.index), [2]);
+  assert.deepEqual(await remove("Xóa Hiền ngày 2"), []);
+  assert.equal(edited.generated_shifts.length, 4);
+  for (const message of ["Xóa tất cả", "Đừng xóa Hiền", "Xóa Hiền ngày 34", "Xóa Hiền ca trưa", "Xóa Hiền và Lan"]) {
+    assert.ok((await parse(message)).answer, message);
+  }
+  assert.equal((await parse("Xóa Hiền", [...employees, { employee_id:5, name:"An Hiền" }])).choices.length, 2);
+});
+
+test("only a specific addition may exceed demand and it still checks registration and overlap", async () => {
+  const edited = { ...input, generated_shifts:[{ ...row(1), role_id:4 }] };
+  const command = await parse("Thêm nhân viên Lan vào ca tối ngày 31");
+  assert.equal(command.explicit, true);
+  const { additions } = planPreview(edited, command, data);
+  assert.equal(additions[0].employee_id, 2);
+  assert.equal(additions[0].extra, true);
+  assert.equal(planPreview(edited, command, { ...data, registrations:[] }).allowRetry, true);
+  assert.equal(planPreview({ ...edited, allowUnregistered:true }, command, { ...data, registrations:[] }).additions[0].registered,false);
+  assert.equal(planPreview(edited, command, { ...data, existing:[row(2)] }).additions.length, 0);
+  assert.ok(!(await parse("Nếu thiếu thì thêm Lan ca tối ngày 31")).explicit);
+  assert.equal(planPreview({ ...input, assignment_details:{} },command,data).additions.length,1);
+});

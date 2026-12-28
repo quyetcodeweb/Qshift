@@ -32,3 +32,9 @@ test("a template can go straight to review and over-allocation prevents generati
   assert.match(assistantSummary(invalid, shifts, "2027-01").warning, /15\/01/);
   assert.equal(loaded.staffing.base[1], 3);
 });
+
+test("editing a staffing plan keeps the chosen reserve count outside primary demand", () => {
+  const config = applyInput({ ...blank, reserveCount: 2 }, "", [{ shift_id:1, count:1, rules:{} }]);
+  assert.equal(config.reserveCount,2);
+  assert.equal(assistantSummary(config, shifts, "2028-02").total,29);
+});

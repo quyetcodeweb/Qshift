@@ -1,3 +1,4 @@
+import InstallApp from "../components/InstallApp";
 import ThemeSwitch from "../components/ThemeSwitch";
 import Button from "../components/Button";
 import { useEffect, useRef, useState } from "react";
@@ -206,7 +207,10 @@ export default function Login() {
         <section className="flex flex-col justify-center px-5 py-8 sm:px-10 lg:min-h-0 lg:px-12 lg:py-12">
           <div className="mx-auto w-full max-w-md">
             <div className="mb-4 flex items-center justify-between lg:justify-end">
-              <span className="text-xl font-bold text-indigo-600 lg:hidden">QShift</span>
+              <span className="flex items-center gap-1.5 text-xl font-bold text-indigo-600 lg:hidden">
+                <img src="/qq-192.png" alt="" className="h-8 w-8 rounded-lg" /> QShift
+              </span>
+              <div className="ml-auto mr-2 lg:hidden"><InstallApp compact /></div>
               <ThemeSwitch />
             </div>
             <h1 className="qs-title">Đăng nhập</h1>

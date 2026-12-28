@@ -54,6 +54,17 @@ export function planPreview(input, command, data) {
       (row.role_id == null || id(row.role_id)));
     return { ...row, ...shiftMap.get(row.shift_id) };
   });
+  if (command.action === "remove") {
+    check(command.person?.employee_id);
+    const removals = preview.flatMap((row, index) => inScope(row, command)
+      ? [{ ...row, index, employee_name: command.person.name }] : []).sort(byTime);
+    return {
+      answer: removals.length
+        ? "Đề xuất xóa " + removals.length + " lượt của " + command.person.name + ". Hãy kiểm tra trước khi áp dụng."
+        : "Không có phân công phù hợp của " + command.person.name + " trong phạm vi này.",
+      removals,
+    };
+  }
   const primary = preview.filter(row => !row.is_reserve);
   const scoped = primary.filter(r => inScope(r, command));
   if (command.action === "counts") {
@@ -99,6 +110,13 @@ export function planPreview(input, command, data) {
     const cell = { work_date, ...shift, roles, open: Math.max(0, detail.required - current.length), current };
     if (inScope(cell, command) && (cell.open || reserved(cell))) cells.push(cell);
   }
+  // Only an explicit employee + date + shift may add an extra position.
+  // Ordinary gap-filling never exceeds the configured headcount.
+  if (command.explicit && command.person && command.date && command.shiftId && !cells.length) {
+    const shift = shiftMap.get(command.shiftId);
+    check(shift && validDate(command.date));
+    cells.push({ ...shift, work_date: command.date, roles: [], open: 1, current: [], extra: true });
+  }
   cells.sort(byTime);
   if (!cells.length) return { answer: "Không có ca thiếu người hoặc vai trò bắt buộc trong phạm vi này." };
   if (command.action === "gaps") {
@@ -137,7 +155,7 @@ export function planPreview(input, command, data) {
     const row = { work_date, shift_id, shift_name, start_time, end_time, employee_id,
       employee_name: staff.get(employee_id).name, role_id,
       role_name: cell.roles.find(r => r.role_id === role_id)?.role_name || null,
-      status: "DRAFT", registered: isRegistered(cell, employee_id) };
+      status: "DRAFT", registered: isRegistered(cell, employee_id), ...(cell.extra ? { extra: true } : {}) };
     additions.push(row);
     occupy(row);
     cell.open--;

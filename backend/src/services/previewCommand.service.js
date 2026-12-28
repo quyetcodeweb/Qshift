@@ -2,7 +2,7 @@ import { fold, questionDate } from "./scheduleChat.service.js";
 
 const words = value => fold(value).replace(/[^a-z0-9]+/g, " ").trim();
 const actions = ["fill", "gaps", "conflicts", "counts"];
-const prompt = "Bạn có thể yêu cầu thêm một người vào ca còn thiếu, bù ca bằng người đã đăng ký, xem ca thiếu, kiểm tra trùng giờ hoặc thống kê số ca.";
+const prompt = "Bạn có thể yêu cầu thêm hoặc xóa một nhân viên theo ngày và ca, bù ca bằng người đã đăng ký, xem ca thiếu, kiểm tra trùng giờ hoặc thống kê số ca.";
 const schema = {
   name: "preview_instruction",
   schema: {
@@ -58,7 +58,8 @@ export async function previewCommand({ message, employeeId }, first, shifts, emp
   const scope = scopeFor(message, first);
   if (scope.answer) return scope;
   const { text, date, days } = scope;
-  if (/\b(xoa|bo ca|doi ca|thay the|huy ca|tru|khong|dung xep|dung them|ngoai tru|chi khi|toi da)\b/.test(text)) {
+  const removing = /\b(xoa|loai|go|bo)\b/.test(text.replace(/\b(bo sung|toan bo)\b/g, ""));
+  if (/\b(doi ca|thay the|huy ca|tru|khong|dung xep|dung them|dung xoa|dung bo|dung go|ngoai tru|chi khi|toi da)\b/.test(text)) {
     return { answer: prompt };
   }
 
@@ -75,13 +76,19 @@ export async function previewCommand({ message, employeeId }, first, shifts, emp
   if (exact.length > 1) return { answer: "Có nhiều ca khớp với yêu cầu. Bạn nhập tên đầy đủ của một ca nhé." };
   const selected = exact[0];
   const rest = selected ? (" " + text + " ").replace(" " + selected.token + " ", " ").trim() : text;
-  let action = localAction(rest);
+  let action = removing ? "remove" : localAction(rest);
   const personQuery = rest.match(/\b(?:cua (?:nhan vien )?|nhan vien |nv )(.+)$/)?.[1];
-  let name = action === "fill" ? remainingName(rest) :
+  let name = removing ? rest
+    .replace(/\b(ra khoi|khoi|toan bo|tat ca|cac ca|moi ca|ca lam|ca thang|trong thang|xoa|loai|go|bo|nhan vien|nv|bang|lich|xep|ngay|vao|o|cho toi|giup toi|giup minh|toi muon|minh muon|vui long|hay|di|ra|nhe|trong|ca|cua)\b/g, " ")
+    .replace(/\s+/g, " ").trim()
+    : action === "fill" ? remainingName(rest) :
     (action === "counts" || action === "conflicts") && personQuery ? personQuery : "";
   const find = value => employees.filter(e => (" " + words(e.name)).endsWith(" " + value));
   const unknownShift = /\bca (sang|trua|chieu|toi|dem|khuya|[0-9]+)\b/.test(rest);
   if (unknownShift) return { answer: "Không tìm thấy ca này. Bạn kiểm tra lại tên ca trong lịch nhé." };
+  if (removing && (!name || !find(name).length || /\b(them|neu|hoac|va|ngoai|chi|sau|truoc)\b/.test(rest))) {
+    return { answer: "Bạn muốn xóa ai? Ví dụ “Xóa Hiền khỏi bảng” hoặc “Xóa Hiền ca tối ngày 15”." };
+  }
   if (!action || (name && !find(name).length)) {
     const result = await callAI({
       schema, fallback: { action: "unknown" },
@@ -101,6 +108,8 @@ export async function previewCommand({ message, employeeId }, first, shifts, emp
   }
 
   const command = { action, date, days, shiftId: selected?.shift.shift_id };
+  if (action === "fill" && date && selected && name &&
+      !/\b(thieu|neu|chua du|con trong|bu|lap day)\b/.test(rest)) command.explicit = true;
   if (action !== "fill" && !name) return command;
   if (!name) {
     if (!/\b(dang ky|tu dong|bu|lap day)\b/.test(rest)) {
@@ -113,7 +122,7 @@ export async function previewCommand({ message, employeeId }, first, shifts, emp
   if (candidates.length === 1) return { ...command, person: candidates[0] };
   const person = candidates.find(e => e.employee_id === employeeId);
   return person ? { ...command, person } : {
-    answer: "Có nhiều người trùng tên. Bạn muốn xếp ai?",
+    answer: "Có nhiều người trùng tên. Bạn muốn chọn ai?",
     choices: candidates.map(({ employee_id, name }) => ({ employee_id, name })),
   };
 }

@@ -1,3 +1,4 @@
+import InstallApp from "./InstallApp";
 import { applicationKey, needsRenewal, probeDevice } from "../utils/devicePush";
 import { pushCategories } from "../utils/pushCategories";
 import { useEffect, useState } from "react";
@@ -9,7 +10,6 @@ import { AlarmControl } from "./ShiftAlarm";
 const control = "rounded-xl bg-indigo-50 px-3 py-2.5 text-sm font-semibold text-indigo-800 hover:bg-indigo-100 active:scale-[.98] disabled:opacity-50";
 const secondary = "px-2 py-2 text-sm font-semibold text-slate-600 underline underline-offset-4";
 const supported = "serviceWorker" in navigator && "Notification" in window && "PushManager" in window;
-const standalone = () => window.matchMedia("(display-mode: standalone)").matches || navigator.standalone;
 function DeviceSection({ icon, title, children, onToggle }) {
   const Icon = icon;
   return <details className="group" onToggle={onToggle}>
@@ -22,8 +22,6 @@ function DeviceSection({ icon, title, children, onToggle }) {
 }
 
 export default function DeviceTools({ linked, cached }) {
-  const [prompt, setPrompt] = useState(window.qshiftInstall);
-  const [installed, setInstalled] = useState(standalone);
   const [showCalendar, setShowCalendar] = useState(false);
   const [legacyRevoked, setLegacyRevoked] = useState(false);
   const [status, setStatus] = useState(null);
@@ -40,10 +38,6 @@ export default function DeviceTools({ linked, cached }) {
     let current = true;
     const resume = () => { if (!document.hidden) setRevision(n => n + 1); };
     document.addEventListener("visibilitychange", resume);
-    const available = () => setPrompt(window.qshiftInstall);
-    const done = () => { setInstalled(true); setPrompt(null); };
-    window.addEventListener("qshift-install-ready", available);
-    window.addEventListener("appinstalled", done);
     if ("serviceWorker" in navigator) navigator.serviceWorker.ready.then(async reg => {
       if (!current) return;
       setReady(true);
@@ -61,8 +55,6 @@ export default function DeviceTools({ linked, cached }) {
     return () => {
       current = false;
       document.removeEventListener("visibilitychange", resume);
-      window.removeEventListener("qshift-install-ready", available);
-      window.removeEventListener("appinstalled", done);
     };
   }, [revision]);
 
@@ -116,10 +108,8 @@ export default function DeviceTools({ linked, cached }) {
   }
   return <section id="device" className="today-panel divide-y divide-slate-100">
     <h2 className="pb-3 text-base font-bold">Tiện ích cá nhân</h2>
-    <DeviceSection icon={DevicePhoneMobileIcon} title={installed ? "Qshift trên thiết bị" : "Cài Qshift và xem lịch ngoại tuyến"}>
-      {!installed && (prompt ? <button className={control} onClick={() => perform(async () => {
-        await prompt.prompt(); await prompt.userChoice; window.qshiftInstall = null; setPrompt(null);
-      })}>Cài Qshift</button> : <p>Trên iPhone, mở bằng Safari, chọn Chia sẻ → Thêm vào màn hình chính. Trên Android, mở menu trình duyệt và chọn Cài đặt ứng dụng hoặc Thêm vào màn hình chính.</p>)}
+    <DeviceSection icon={DevicePhoneMobileIcon} title="Qshift trên thiết bị và lịch ngoại tuyến">
+      <InstallApp />
       <p>{cached && ready ? "Đã lưu lịch cá nhân. Khi mất mạng, mở lại Qshift để xem bản chỉ đọc trong khi phiên còn hiệu lực." : "Chưa sẵn sàng ngoại tuyến. Mở lại bằng kết nối HTTPS và cho phép lưu dữ liệu."}</p>
     </DeviceSection>
     <DeviceSection icon={BellIcon} title="Thông báo đẩy và nhắc ca">

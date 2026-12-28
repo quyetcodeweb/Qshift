@@ -1,3 +1,4 @@
+import ScheduleExportModal from "./ScheduleExportModal";
 import { modeSummary } from "../utils/scheduleModes";
 import { useCallback, useMemo, useState } from "react";
 import { Button } from "@material-tailwind/react/components/Button";
@@ -122,6 +123,7 @@ export default function SchedulePreviewDialog({
   const [previewMode, setPreviewMode] = useState("list");
   const [missingOnly, setMissingOnly] = useState(false);
   const [proposeSupplemental, setProposeSupplemental] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [showAssistant, setShowAssistant] = useState(false);
   const [undo, setUndo] = useState(null);
 
@@ -540,13 +542,28 @@ export default function SchedulePreviewDialog({
     [missingSlots],
   );
 
+  const exportDraft = useMemo(() => {
+    if (!exporting || !schedule) return null;
+    const prefix = schedule.year + "-" + String(schedule.month).padStart(2, "0") + "-";
+    return {
+      startDate: prefix + "01",
+      endDate: prefix + new Date(Date.UTC(schedule.year, schedule.month, 0)).getUTCDate(),
+      rows: rows.map(({ work_date, shift_id, employee_name, is_reserve }) => ({
+        work_date: work_date.slice(0, 10), shift_id: Number(shift_id), employee_name, is_reserve,
+      })),
+      gaps: missingItems.map(item => ({
+        work_date: item.dateStr, shift_id: Number(item.shift_id), count: item.displayMissingCount,
+      })),
+    };
+  }, [exporting, schedule, rows, missingItems]);
+
   if (!schedule) return null;
 
-  function applySuggestions(snapshot, additions) {
-    const next = applyPreview(schedule, snapshot, additions);
+  function applySuggestions(snapshot, changes, remove) {
+    const next = applyPreview(schedule, snapshot, changes, remove);
     if (next === schedule) return;
     setSchedule(current => current === snapshot ? next : current);
-    setUndo({ before: snapshot, after: next, count: additions.length });
+    setUndo({ before: snapshot, after: next, count: changes.length, remove });
     setMissingOnly(false);
     setShowAssistant(false);
   }
@@ -554,12 +571,14 @@ export default function SchedulePreviewDialog({
   return (
     <Dialog data-qs-dialog="panel"
       open={open}
-      handler={onClose}
+      handler={exporting ? () => setExporting(false) : onClose}
       size="xl"
       dismiss={{ outsidePress: false, escapeKey: false }}
       className="w-[min(96vw,1080px)] overflow-hidden rounded-md"
     >
-      {showAssistant && open ? (
+      {exportDraft && open ? (
+        <ScheduleExportModal open initialRange={exportDraft} draft={exportDraft} onClose={() => setExporting(false)} />
+      ) : showAssistant && open ? (
         <PreviewAssistant schedule={schedule} onClose={() => setShowAssistant(false)} onApply={applySuggestions} />
       ) : (
       <div className="relative flex max-h-[92dvh] min-h-0 flex-col overflow-hidden bg-white font-sans">
@@ -592,7 +611,11 @@ export default function SchedulePreviewDialog({
                 {modeSummary(schedule.scheduling_settings)}
               </Typography>
             </div>
-            <div className="flex items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <button type="button" disabled={loading} onClick={() => setExporting(true)}
+                className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-3 text-sm font-bold text-emerald-800 hover:bg-emerald-100">
+                Xuất Excel
+              </button>
               <button type="button" disabled={loading} onClick={() => setShowAssistant(true)}
                 className="flex items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 py-1 pl-1 pr-3 text-sm font-bold text-indigo-800 hover:bg-indigo-100 disabled:opacity-50">
                 <QQ size={42} /> Chỉnh lịch với AI
@@ -605,7 +628,7 @@ export default function SchedulePreviewDialog({
           </div>
           {undo?.after === schedule && (
             <div role="status" className="mt-2 flex items-center gap-3 rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-900">
-              QQ đã thêm {undo.count} lượt vào bản xem trước.
+              QQ đã {undo.remove ? "xóa" : "thêm"} {undo.count} lượt trong bản xem trước.
               <button type="button" className="font-bold underline" disabled={loading} onClick={() => {
                 setSchedule(current => current === undo.after ? undo.before : current);
                 setUndo(null);

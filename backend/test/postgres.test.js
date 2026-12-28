@@ -1,3 +1,4 @@
+import ExcelJS from "exceljs";
 import webpush from "web-push";
 import { runPush, notify } from "../src/services/push.service.js";
 import test from "node:test";
@@ -645,6 +646,24 @@ test("Qshift API with an isolated PostgreSQL schema", async t => {
   assert.equal((await api("/schedules/stats"+filter)).stats[0].total_hours,"8.00");
   assert.equal((await api("/schedules/export/preview","POST",range)).summary.scheduledCount,1);
   assert.equal((await api("/schedules/export","POST",range)).toString("ascii",0,2),"PK");
+  {
+    const draft = { ...range, rows: [
+      { work_date, shift_id, employee_name:"Lan" },
+      { work_date, shift_id, employee_name:"Hiền", is_reserve:true },
+    ], gaps: [{ work_date, shift_id, count:2 }] };
+    const preview = await api("/schedules/export/preview","POST",{ ...range, draft });
+    assert.equal(preview.summary.scheduledCount,1);
+    assert.deepEqual(preview.days[0].assignments[shift_id],["LAN","?","?","HIỀN (Dự phòng)"]);
+    const book = new ExcelJS.Workbook();
+    await book.xlsx.load(await api("/schedules/export","POST",{ ...range, draft }));
+    const cells = book.worksheets[0].getSheetValues().flat();
+    assert.equal(cells.filter(value => value === "?").length,2);
+    assert.ok(cells.includes("HIỀN (Dự phòng)"));
+    assert.ok(!JSON.stringify(await api("/schedules/export/preview","POST",range)).includes('"?"'));
+    const empty = await api("/schedules/export/preview","POST",{ ...range, draft:{...draft,rows:[],gaps:[]} });
+    assert.equal(empty.summary.scheduledCount,0);
+    assert.deepEqual(empty.days[0].assignments[shift_id],["","",""]);
+  }
   await api("/schedules/notes","POST",{dates:[work_date],title:"Test"});
   assert.equal((await api("/schedules/notes"+filter)).length,1);
   await api("/schedules/supplemental-requests","POST",{shift_id,work_date:date(2)});

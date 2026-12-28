@@ -1,6 +1,6 @@
 import test from "node:test";
 import { probeDevice, needsRenewal } from "../src/utils/devicePush.js";
-import { shouldRing, pulse } from "../src/utils/shiftAlarm.js";
+import { shouldRing, pulse, loopTrack, tracks, selectedTrack, trackKey } from "../src/utils/shiftAlarm.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
@@ -96,4 +96,21 @@ test("the alarm pulse is bounded and can be silenced immediately", () => {
   }) });
   stop();
   assert.deepEqual(calls, [2.7, "off", "muted"]);
+});
+
+test("each user keeps a valid alarm track and playback loops at original volume until stopped", t => {
+  const previous = globalThis.localStorage;
+  t.after(() => { if (previous) globalThis.localStorage = previous; else delete globalThis.localStorage; });
+  globalThis.localStorage = { getItem: key => key === trackKey(1) ? tracks[2].id : "removed" };
+  assert.equal(tracks.length,3);
+  assert.equal(selectedTrack(1),tracks[2]);
+  assert.equal(selectedTrack(2),tracks[0]);
+  const calls = [];
+  const source = { connect: node => calls.push(node), start: () => calls.push("play"),
+    stop: () => calls.push("stop"), disconnect: () => calls.push("off") };
+  const stop = loopTrack({ createBufferSource: () => source, destination: "speaker" }, "audio");
+  assert.equal(source.buffer, "audio");
+  assert.equal(source.loop, true);
+  stop();
+  assert.deepEqual(calls,["speaker","play","stop","off"]);
 });

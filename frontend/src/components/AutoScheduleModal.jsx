@@ -57,8 +57,7 @@ export default function AutoScheduleContent({
     onAssistantExit();
   }
 
-  async function acceptAssistant(target, nextConfig, generate) {
-    const config = { ...nextConfig, reserveCount: setup.months[target]?.reserveCount };
+  async function acceptAssistant(target, config, generate) {
     const [targetYear, targetMonth] = target.split("-").map(Number);
     if (generate) {
       const error = await generatePreview(targetYear, targetMonth, config);
@@ -412,7 +411,7 @@ export default function AutoScheduleContent({
 
   if ((assistantOpen || startAssistant) && shifts.length > 0 && !loadingBaseData) {
     return (
-      <ScheduleAssistant period={period} setup={setup} shifts={shifts} roles={roles}
+      <ScheduleAssistant defaultReserves={defaultReserves} period={period} setup={setup} shifts={shifts} roles={roles}
         loading={loading} onExit={exitAssistant} onAccept={acceptAssistant} />
     );
   }

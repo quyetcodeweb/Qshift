@@ -289,7 +289,7 @@ export function createScheduleExportPreviewFromRows(
     const day = daysByDate.get(String(row.work_date || "").slice(0, 10));
     const shiftId = Number(row.shift_id);
     if (!day || !groupsById.has(shiftId)) return;
-    day.assignments[shiftId].push(toDisplayName(row.employee_name) + (row.is_reserve ? " (Dự phòng)" : ""));
+    day.assignments[shiftId].push(row.vacancy ? "?" : toDisplayName(row.employee_name) + (row.is_reserve ? " (Dự phòng)" : ""));
   });
 
   shiftGroups.forEach((group) => {
@@ -315,16 +315,52 @@ export function createScheduleExportPreviewFromRows(
     shiftGroups,
     days,
     summary: {
-      scheduledCount: scheduleRows.filter(row => !row.is_reserve).length,
+      scheduledCount: scheduleRows.filter(row => !row.is_reserve && !row.vacancy).length,
       shiftGroupCount: shiftGroups.length,
       dayCount: days.length,
     },
   };
 }
 
+// Draft exports use the live, edited preview only. Never combine with published rows.
+function draftRows(draft, request, shifts) {
+  if (!Array.isArray(draft?.rows) || !Array.isArray(draft?.gaps) ||
+      request.startDate < draft.startDate || request.endDate > draft.endDate) {
+    throw createHttpError("Phạm vi xuất phải thuộc tháng xem trước.");
+  }
+  const ids = new Set(shifts.map(s => Number(s.shift_id)));
+  const counts = new Map();
+  const rows = [];
+  function append(row, vacancy) {
+    const count = vacancy ? row?.count : 1;
+    if (!ids.has(row?.shift_id) || !Number.isInteger(count) || count < 1 ||
+        !/^\d{4}-\d\d-\d\d$/.test(row.work_date) ||
+        (!vacancy && (typeof row.employee_name !== "string" || row.employee_name.length > 255))) {
+      throw createHttpError("Vui lòng kiểm tra ngày, ca và nhân viên trong lịch xem trước.");
+    }
+    if (row.work_date < request.startDate || row.work_date > request.endDate) return;
+    const key = row.work_date + "_" + row.shift_id;
+    const total = (counts.get(key) || 0) + count;
+    if (total > 1000 || rows.length + count > 50000) throw createHttpError("Quá nhiều vị trí để xuất Excel.");
+    counts.set(key, total);
+    for (let i = 0; i < count; i++) rows.push({ work_date: row.work_date, shift_id: row.shift_id,
+      employee_name: row.employee_name, is_reserve: !vacancy && row.is_reserve === true, vacancy });
+  }
+  for (const row of draft.rows) if (!row?.is_reserve) append(row, false);
+  for (const gap of draft.gaps) append(gap, true);
+  for (const row of draft.rows) if (row?.is_reserve) append(row, false);
+  return rows;
+}
+
 export async function buildScheduleExportPreview(input = {}, options = {}) {
   const request = normalizeExportRequest(input);
   const db = options.db || database;
+  if (input.draft !== undefined) {
+    const shifts = options.shiftRows ?? await getShiftDefinitionsForExport(db);
+    const preview = createScheduleExportPreviewFromRows(input, draftRows(input.draft, request, shifts), shifts);
+    if (getTotalColumns(preview.shiftGroups) > 16384) throw createHttpError("Vượt số cột Excel hỗ trợ.");
+    return preview;
+  }
   const hasProvidedRows = Array.isArray(options.rows);
   const [scheduleRows, shiftRows] = await Promise.all([
     hasProvidedRows ? options.rows : getPublishedSchedulesForExport(request, db),

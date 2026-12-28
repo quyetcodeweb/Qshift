@@ -7,7 +7,13 @@ import AppPopupProvider from "./components/AppPopupProvider.jsx";
 
 window.addEventListener("beforeinstallprompt", event => {
   event.preventDefault();
+  window.qshiftInstalled = false;
   window.qshiftInstall = event;
+  window.dispatchEvent(new Event("qshift-install-ready"));
+});
+window.addEventListener("appinstalled", () => {
+  window.qshiftInstall = null;
+  window.qshiftInstalled = true;
   window.dispatchEvent(new Event("qshift-install-ready"));
 });
 if ("serviceWorker" in navigator && (import.meta.env.PROD || import.meta.env.VITE_ENABLE_PWA === "true")) {
