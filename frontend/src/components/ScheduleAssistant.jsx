@@ -32,7 +32,7 @@ function RegistrationCheck({ shifts, summary, plan }) {
   useEffect(() => {
     const controller = new AbortController();
     const options = { signal: controller.signal };
-    api.get(`/schedules/availability/${month}/${year}`, options).then(({ data }) => {
+    api.get(`/schedules/availability/${month}/${year}?compact=1`, options).then(({ data }) => {
       if (controller.signal.aborted) return;
       const entries = describeAllocations(shifts, demand, plan.base, plan.days, plan.weekdays);
       setResult(registrationWarnings(entries, plan, data.availability, data.employee_roles));

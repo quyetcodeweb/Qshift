@@ -16,16 +16,8 @@ import {
 } from "../services/scheduleExport.service.js";
 import { sendUserEmail } from "../services/emailNotification.service.js";
 
-async function getUserRole(userId) {
-  const { rows } = await database.query("SELECT role FROM users WHERE user_id = $1", [
-    userId,
-  ]);
-  return rows[0]?.role || null;
-}
-
-async function requireAdmin(userId, res, message = "Chi admin moi co quyen thuc hien") {
-  const role = await getUserRole(userId);
-  if (role !== "ADMIN") {
+function requireAdmin(user, res, message) {
+  if (user?.role !== "ADMIN") {
     res.status(403).json({ message });
     return false;
   }
@@ -122,15 +114,7 @@ export async function autoGenerate(req, res) {
       daily_role_requirements,
       scheduling_settings,
     } = req.body;
-    const userId = req.user?.user_id;
-
-    // Validate admin role
-    const { rows: admins } = await database.query(
-      "SELECT role FROM users WHERE user_id = $1",
-      [userId]
-    );
-
-    if (!admins.length || admins[0].role !== "ADMIN") {
+    if (req.user?.role !== "ADMIN") {
       return res.status(403).json({ message: "Chỉ admin có thể tạo lịch" });
     }
 
@@ -294,13 +278,8 @@ export async function getScheduleNotes(req, res) {
 
 export async function createScheduleNote(req, res) {
   try {
-    const userId = req.user?.user_id;
-    const { rows: admins } = await database.query(
-      "SELECT role FROM users WHERE user_id = $1",
-      [userId]
-    );
-
-    if (!admins.length || admins[0].role !== "ADMIN") {
+    const userId = req.user.user_id;
+    if (req.user?.role !== "ADMIN") {
       return res.status(403).json({ message: "Chỉ admin có thể gửi thông báo lịch" });
     }
 
@@ -392,8 +371,8 @@ export async function createSupplementalRequest(req, res) {
     await cancelExpiredSupplementalRequests();
 
     const userId = req.user?.user_id;
-    const isAdmin = await requireAdmin(
-      userId,
+    const isAdmin = requireAdmin(
+      req.user,
       res,
       "Chỉ admin có thể tạo yêu cầu đăng ký bổ sung"
     );
@@ -431,7 +410,7 @@ export async function acceptSupplementalRequest(req, res) {
     await cancelExpiredSupplementalRequests();
 
     const userId = req.user?.user_id;
-    const role = await getUserRole(userId);
+    const role = req.user.role;
 
     if (role === "ADMIN") {
       return res.status(403).json({ message: "Admin không thể đăng ký bổ sung" });
@@ -536,9 +515,8 @@ export async function acceptSupplementalRequest(req, res) {
 
 export async function deleteSupplementalRequest(req, res) {
   try {
-    const userId = req.user?.user_id;
-    const isAdmin = await requireAdmin(
-      userId,
+    const isAdmin = requireAdmin(
+      req.user,
       res,
       "Chỉ admin có thể xóa yêu cầu đăng ký bổ sung"
     );
@@ -638,23 +616,27 @@ export async function getAvailability(req, res) {
     const numYear = parseInt(year);
 
     // Use the same eligible roster for the editor, registration warnings and QQ.
-    const { rows: staff } = await loadStaff();
-    const employees = staff.filter(activeEmployee);
-    const eligible = new Set(employees.map(person => person.employee_id));
-    const { rows: registrations } = await database.query(
+    if (!Number.isInteger(numYear) || numYear < 1 || numYear > 9999 || !(numMonth >= 1 && numMonth <= 12)) {
+      return res.status(400).json({ message: "Tháng hoặc năm không hợp lệ." });
+    }
+    const compact = req.query.compact === "1";
+    const [{ rows: staff }, { rows: registrations }] = await Promise.all([
+      loadStaff(),
+      database.query(
       `SELECT DISTINCT 
         ea.employee_id,
-        e.name as employee_name,
         ea.shift_id,
-        sh.shift_name,
+        ${compact ? "" : "e.name as employee_name, sh.shift_name,"}
         TO_CHAR(ea.work_date, 'YYYY-MM-DD') as work_date
       FROM employee_availability ea
-      LEFT JOIN employees e ON ea.employee_id = e.employee_id
-      LEFT JOIN shifts sh ON ea.shift_id = sh.shift_id
-      WHERE EXTRACT(MONTH FROM ea.work_date) = $1 AND EXTRACT(YEAR FROM ea.work_date) = $2
+      ${compact ? "" : "LEFT JOIN employees e ON ea.employee_id = e.employee_id LEFT JOIN shifts sh ON ea.shift_id = sh.shift_id"}
+      WHERE ea.work_date >= make_date($2, $1, 1)
+        AND ea.work_date < make_date($2, $1, 1) + INTERVAL '1 month'
       ORDER BY work_date, ea.employee_id, ea.shift_id`,
-      [numMonth, numYear]
-    );
+      [numMonth, numYear]),
+    ]);
+    const employees = staff.filter(activeEmployee);
+    const eligible = new Set(employees.map(person => person.employee_id));
 
     // Format the availability data to match what generateSchedule expects
     const availability = registrations.filter(row => eligible.has(row.employee_id));
@@ -678,7 +660,7 @@ export async function getAvailability(req, res) {
       employee_roles: Object.fromEntries(employees.map(person =>
         [person.employee_id, person.roles.map(role_id => ({ role_id }))])),
       availability: formatted,
-      raw_records: availability,
+      ...(compact ? {} : { raw_records: availability }),
       count: availability.length
     });
   } catch (error) {
@@ -823,15 +805,7 @@ export async function updateSingleSchedule(req, res) {
 export async function deleteSingleSchedule(req, res) {
   try {
     const { id } = req.params;
-    const userId = req.user?.user_id;
-
-    // Validate admin role
-    const { rows: admins } = await database.query(
-      "SELECT role FROM users WHERE user_id = $1",
-      [userId]
-    );
-
-    if (!admins.length || admins[0].role !== "ADMIN") {
+    if (req.user?.role !== "ADMIN") {
       return res.status(403).json({ message: "Chỉ admin có thể xóa lịch" });
     }
 
@@ -853,15 +827,7 @@ export async function deleteSingleSchedule(req, res) {
 
 export async function getScheduleSettings(req, res) {
   try {
-    const userId = req.user?.user_id;
-
-    // Validate admin role
-    const { rows: admins } = await database.query(
-      "SELECT role FROM users WHERE user_id = $1",
-      [userId]
-    );
-
-    if (!admins.length || admins[0].role !== "ADMIN") {
+    if (req.user?.role !== "ADMIN") {
       return res.status(403).json({ message: "Chỉ admin có thể xem cài đặt" });
     }
 
@@ -906,15 +872,7 @@ export async function saveScheduleSettings(req, res) {
     const balanceByWorkday = balance_by_workday ?? false;
     const allowRoleFallback = allow_role_fallback ?? false;
     const productivityAttention = productivity_attention ?? false;
-    const userId = req.user?.user_id;
-
-    // Validate admin role
-    const { rows: admins } = await database.query(
-      "SELECT role FROM users WHERE user_id = $1",
-      [userId]
-    );
-
-    if (!admins.length || admins[0].role !== "ADMIN") {
+    if (req.user?.role !== "ADMIN") {
       return res.status(403).json({ message: "Chỉ admin có thể lưu cài đặt" });
     }
 

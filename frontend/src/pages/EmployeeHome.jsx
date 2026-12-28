@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useOutletContext } from "react-router-dom";
 import {
   ArrowPathIcon, ArrowsRightLeftIcon, CalendarDaysIcon, ChevronRightIcon,
   ClockIcon, HandRaisedIcon, PlusCircleIcon, ExclamationCircleIcon,
@@ -67,6 +67,7 @@ function Reminders({ request, swaps, missed }) {
 }
 
 export default function EmployeeHome() {
+  const setAvailabilityAccess = useOutletContext();
   const [data, setData] = useState(null);
   const [clock, setClock] = useState(localClock);
   const [refreshing, setRefreshing] = useState(false);
@@ -83,6 +84,7 @@ export default function EmployeeHome() {
     try {
       const { data: result } = await api.get("/personal/today", { signal: controller.signal });
       if (controller.signal.aborted) return;
+      setAvailabilityAccess(Boolean(result.request));
       setData({ ...result, cached: remember(result.shifts, owner) });
       setError("");
     } catch (err) {
@@ -92,7 +94,7 @@ export default function EmployeeHome() {
     }
     setRefreshing(false);
     setClock(localClock());
-  }, []);
+  }, [setAvailabilityAccess]);
   useEffect(() => {
     refresh();
     const timer = setInterval(() => setClock(localClock()), 15000);

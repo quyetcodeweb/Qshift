@@ -2,7 +2,7 @@ import { useLocation } from "react-router-dom";
 import { AnimatePresence } from "motion/react";
 import { PopupOverlay, PopupPanel } from "../components/Popup";
 import OperationalPageHeader from "../components/OperationalPageHeader";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import axios from "axios";
 import {
   ArrowLeftIcon,
@@ -17,7 +17,7 @@ import {
   UserIcon,
   XMarkIcon,
 } from "@heroicons/react/24/outline";
-import { getRole } from "../utils/auth";
+import { getRole, getUser } from "../utils/auth";
 import { API_URL } from "../services/api";
 import ScheduleExportModal from "../components/ScheduleExportModal";
 
@@ -775,7 +775,7 @@ export default function ShiftsCalendar() {
     const target = new Date(date + "T00:00:00");
     return /^\d{4}-\d{2}-\d{2}$/.test(date) && !Number.isNaN(target.getTime()) ? target : new Date();
   });
-  const [currentEmployeeId, setCurrentEmployeeId] = useState(null);
+  const [currentEmployeeId, setCurrentEmployeeId] = useState(() => getUser()?.employee_id ?? null);
   const [loading, setLoading] = useState(false);
   const [swapCandidate, setSwapCandidate] = useState(null);
   const [selectedSwapTarget, setSelectedSwapTarget] = useState(null);
@@ -799,7 +799,12 @@ export default function ShiftsCalendar() {
     return visibleDateRange(cursorDate, viewMode);
   }, [cursorDate, viewMode]);
 
+  const pendingRange = useRef(null);
   const fetchSchedules = useCallback(async () => {
+    pendingRange.current?.abort();
+    const controller = new AbortController();
+    pendingRange.current = controller;
+    const { signal } = controller;
     try {
       setLoading(true);
       const [
@@ -811,25 +816,26 @@ export default function ShiftsCalendar() {
       ] = await Promise.allSettled([
         axios.get(`${API_URL}/schedules/current`, {
           params: { ...range, scope: "all" },
-          headers: authHeaders(),
+          headers: authHeaders(), signal,
         }),
         axios.get(`${API_URL}/attendance/history`, {
           params: range,
-          headers: authHeaders(),
+          headers: authHeaders(), signal,
         }),
         axios.get(`${API_URL}/schedules/notes`, {
           params: range,
-          headers: authHeaders(),
+          headers: authHeaders(), signal,
         }),
         axios.get(`${API_URL}/schedules/supplemental-requests`, {
           params: range,
-          headers: authHeaders(),
+          headers: authHeaders(), signal,
         }),
         axios.get(`${API_URL}/payroll/adjustments`, {
           params: range,
-          headers: authHeaders(),
+          headers: authHeaders(), signal,
         }),
       ]);
+      if (signal.aborted) return;
 
       setSchedules(
         scheduleRes.status === "fulfilled" ? scheduleRes.value.data || [] : [],
@@ -853,6 +859,7 @@ export default function ShiftsCalendar() {
           : [],
       );
     } catch (err) {
+      if (signal.aborted) return;
       console.error("[ShiftsCalendar] Load error:", err);
       setSchedules([]);
       setAttendanceRecords([]);
@@ -860,24 +867,21 @@ export default function ShiftsCalendar() {
       setSupplementalRequests([]);
       setAdjustments([]);
     } finally {
-      setLoading(false);
+      if (!signal.aborted) setLoading(false);
     }
   }, [range]);
 
   useEffect(() => {
     fetchSchedules();
+    return () => pendingRange.current?.abort();
   }, [fetchSchedules]);
 
   useEffect(() => {
-    if (role !== "EMPLOYEE") return;
-
-    axios
-      .get(`${API_URL}/shift-swaps/options`, { headers: authHeaders() })
-      .then((res) =>
-        setCurrentEmployeeId(res.data?.current_employee_id || null),
-      )
+    if (role !== "EMPLOYEE" || currentEmployeeId) return;
+    axios.get(`${API_URL}/employees/me`, { headers: authHeaders() })
+      .then(({ data }) => setCurrentEmployeeId(data?.employee_id || null))
       .catch(() => setCurrentEmployeeId(null));
-  }, [role]);
+  }, [role, currentEmployeeId]);
 
   const schedulesByDate = useMemo(
     () => groupSchedulesByDate(schedules),

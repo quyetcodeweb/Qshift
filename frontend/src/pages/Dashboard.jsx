@@ -729,7 +729,17 @@ export default function Dashboard() {
     return pendingAttendance.current;
   }, []);
 
-  const fetchDashboard = useCallback(async () => {
+  const pendingDashboard = useRef(null);
+  const lastRefresh = useRef(null);
+  const fetchDashboard = useCallback(async ({ filterChange = false } = {}) => {
+    pendingDashboard.current?.abort();
+    const controller = new AbortController();
+    pendingDashboard.current = controller;
+    const { signal } = controller;
+    // Filter changes only affect history and date-based stats. Manual refresh always reloads all.
+    const previous = lastRefresh.current;
+    const reuse = filterChange && previous && Date.now() - previous.time < 30000;
+    const reuseStats = reuse && previous.dateParams === dateParams;
     try {
       setLoading(true);
       setError("");
@@ -743,18 +753,19 @@ export default function Dashboard() {
       }
 
       const results = await Promise.allSettled([
-        axios.get(`${API_URL}/schedules/stats`, {
+        reuseStats ? null : axios.get(`${API_URL}/schedules/stats`, {
           params: statsParams,
-          headers,
+          headers, signal,
         }),
-        axios.get(`${API_URL}/employees`, { headers }),
-        loadToday(),
+        reuse ? null : axios.get(`${API_URL}/employees?compact=1`, { headers, signal }),
+        reuse ? null : loadToday(),
         axios.get(`${API_URL}/attendance/history`, {
           params: attendanceParams,
-          headers,
+          headers, signal,
         }),
-        axios.get(`${API_URL}/roles/employee-assignments`, { headers }),
+        reuse ? null : axios.get(`${API_URL}/roles/employee-assignments`, { headers, signal }),
       ]);
+      if (signal.aborted) return;
 
       const failedRequests = results
         .map((result, index) =>
@@ -785,13 +796,19 @@ export default function Dashboard() {
           result.status === "fulfilled" ? result.value : null,
         );
 
-      const employeeList = employeesRes?.data || [];
-      setStats(statsRes?.data?.stats || []);
-      setEmployees(employeeList);
-      setTodayAttendance(todayRes?.data || []);
+      lastRefresh.current = failedRequests.length ? null : {
+        dateParams, time: reuse ? previous.time : Date.now(),
+      };
+      if (!reuseStats) setStats(statsRes?.data?.stats || []);
+      if (!reuse) {
+        setEmployees(employeesRes?.data || []);
+        setTodayAttendance(todayRes?.data || []);
+        setRoleAssignments(rolesRes?.data || []);
+      }
       setAttendanceRecords(attendanceRes?.data?.records || []);
-      setRoleAssignments(rolesRes?.data || []);
     } catch (err) {
+      if (signal.aborted) return;
+      lastRefresh.current = null;
       setError(
         err.response?.data?.message ||
           err.response?.data?.error ||
@@ -800,7 +817,7 @@ export default function Dashboard() {
       setStats([]);
       setAttendanceRecords([]);
     } finally {
-      setLoading(false);
+      if (!signal.aborted) setLoading(false);
     }
   }, [dateParams, selectedEmployee, loadToday]);
 
@@ -814,7 +831,8 @@ export default function Dashboard() {
   }, [loadToday]);
 
   useEffect(() => {
-    fetchDashboard();
+    fetchDashboard({ filterChange: true });
+    return () => pendingDashboard.current?.abort();
   }, [fetchDashboard]);
 
   useEffect(() => {

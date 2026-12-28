@@ -50,7 +50,7 @@ export const createEmployee = async (data) => {
   );
 };
 
-export const getEmployees = async () => {
+export const getEmployees = async ({ compact = false } = {}) => {
   const { rows } = await db.query(`
     SELECT
       e.employee_id,
@@ -58,7 +58,7 @@ export const getEmployees = async () => {
       e.name,
       e.email,
       e.phone,
-      e.avatar_url,
+      ${compact ? "" : "e.avatar_url,"}
       CAST(e.hourly_rate AS TEXT) AS hourly_rate,
       TO_CHAR(e.birth_date, 'YYYY-MM-DD') AS birth_date,
       TO_CHAR(e.hire_date, 'YYYY-MM-DD') AS hire_date,

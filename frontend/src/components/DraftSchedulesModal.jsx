@@ -194,7 +194,7 @@ export default function DraftSchedulesModal({ open, onClose }) {
       const [res, availabilityRes] = await Promise.all([
         axios.get(`${API_URL}/schedules/drafts/${draft.draft_id}`, config),
         axios
-          .get(`${API_URL}/schedules/availability/${draft.month}/${draft.year}`, config)
+          .get(`${API_URL}/schedules/availability/${draft.month}/${draft.year}?compact=1`, config)
           .catch(() => null),
       ]);
       if (signal.aborted) return;

@@ -42,7 +42,7 @@ export default function InstallApp({ compact = false }) {
       <ArrowDownTrayIcon className="h-4 w-4" />{compact ? "Cài" : "Cài Qshift"}
     </button>
     <dialog ref={help} aria-label="Cài Qshift" className="m-auto w-[min(90vw,22rem)] rounded-3xl bg-white p-5 text-left text-sm text-slate-900 shadow-xl backdrop:bg-slate-950/50">
-      <img src="/qq-192.png" alt="" className="mb-3 h-14 w-14 rounded-2xl" />
+      <img src="/qq-96.png" alt="" className="mb-3 h-14 w-14 rounded-2xl" />
       <h2 className="text-lg font-bold">Cài Qshift lên màn hình chính?</h2>
       <p className="my-3 leading-6">{state === "ready" ? "Chọn Cài đặt rồi xác nhận trên thiết bị." : ios
         ? "Mở Qshift bằng Safari, nhấn Chia sẻ, chọn Thêm vào màn hình chính rồi nhấn Thêm."

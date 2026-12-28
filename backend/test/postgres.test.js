@@ -159,7 +159,9 @@ test("Qshift API with an isolated PostgreSQL schema", async t => {
     assert.deepEqual(await api(memory, "GET", undefined, alice), []);
   });
   assert.equal((await api("/users")).length, 3);
-  assert.equal((await api("/employees"))[0].hourly_rate, "25000.00");
+  const rosterWithImages = await api("/employees");
+  assert.equal(rosterWithImages[0].hourly_rate, "25000.00");
+  assert.deepEqual(await api("/employees?compact=1"), rosterWithImages.map(({ avatar_url: _avatar, ...row }) => row));
   assert.equal((await api("/employees/me","GET",undefined,alice)).birth_date, "2000-01-01");
   await api("/employees/me/email-preferences","PUT",{schedule:false},alice);
   assert.equal((await api("/employees/me/email-preferences","GET",undefined,alice)).schedule,false);
@@ -305,6 +307,9 @@ test("Qshift API with an isolated PostgreSQL schema", async t => {
   assert.equal((await api(`/availability/${a.employee_id}?month=${month}&year=${year}`))[0].date,work_date);
   const availabilityPath = `/schedules/availability/${month}/${year}`;
   const eligible = await api(availabilityPath);
+  const { raw_records, ...summaryAvailability } = eligible;
+  assert.ok(raw_records.length);
+  assert.deepEqual(await api(availabilityPath + "?compact=1"), summaryAvailability);
   assert.ok(eligible.employees.some(person => person.employee_id === a.employee_id));
   assert.ok(eligible.employee_roles[a.employee_id].some(role => role.role_id === role_id));
   await api("/schedules/settings","POST",{balance_scheduling:true,prefer_consecutive_shifts:false});

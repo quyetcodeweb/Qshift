@@ -1,4 +1,3 @@
-import ExcelJS from "exceljs";
 import database from "../config/db.js";
 
 const DEFAULT_LAYOUT = {
@@ -512,6 +511,7 @@ export async function createScheduleExportWorkbook(preview) {
   const { layout, rowsPerPage } = request;
   const shiftGroups = preview.shiftGroups || [];
   const totalColumns = getTotalColumns(shiftGroups);
+  const { default: ExcelJS } = await import("exceljs");
   const workbook = new ExcelJS.Workbook();
   workbook.creator = "Qshift";
   workbook.created = new Date();

@@ -596,7 +596,7 @@ export default function PayrollPage() {
   useEffect(() => {
     if (!isAdmin) return;
     axios
-      .get(`${API_URL}/employees`, { headers: authHeaders() })
+      .get(`${API_URL}/employees?compact=1`, { headers: authHeaders() })
       .then((res) => setEmployees(res.data || []))
       .catch((err) => console.error("[Payroll] Load employees:", err));
   }, [isAdmin]);

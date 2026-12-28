@@ -206,7 +206,7 @@ export default function AvailabilityPage() {
       setLoadingEmployees(true);
       const [employeeRes, shiftRes] = await Promise.all([
         axios.get(
-          isEmployee ? `${API_URL}/employees/me` : `${API_URL}/employees`,
+          isEmployee ? `${API_URL}/employees/me` : `${API_URL}/employees?compact=1`,
           { headers: authHeaders() },
         ),
         axios.get(`${API_URL}/shifts`, { headers: authHeaders() }),

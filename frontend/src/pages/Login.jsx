@@ -1,3 +1,4 @@
+import { useNavigate } from "react-router-dom";
 import InstallApp from "../components/InstallApp";
 import ThemeSwitch from "../components/ThemeSwitch";
 import Button from "../components/Button";
@@ -45,6 +46,7 @@ function loginErrorMessage(error) {
 }
 
 export default function Login() {
+  const navigate = useNavigate();
   const [form, setForm] = useState({ username: "", password: "" });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -151,7 +153,7 @@ export default function Login() {
 
       localStorage.setItem("token", res.data.token);
       localStorage.setItem("user", JSON.stringify(res.data.user));
-      window.location.href = "/";
+      navigate("/", { replace: true });
     } catch (err) {
       setError(loginErrorMessage(err));
     } finally {
@@ -165,13 +167,14 @@ export default function Login() {
       <div className="relative grid w-full max-w-5xl overflow-hidden rounded-3xl border border-gray-200 bg-white shadow-[0_24px_64px_rgba(30,64,175,0.12)] lg:grid-cols-[0.92fr_1.08fr]">
         <section className="relative hidden min-h-[34rem] overflow-hidden border-r border-indigo-100 bg-indigo-50 lg:flex lg:flex-col">
           <div className="relative z-10 px-9 pt-9">
-            <div className="text-5xl font-bold tracking-tight text-slate-950">
-              <span className="text-indigo-700">Q</span><span>Shift</span>
+            <div className="flex items-center gap-3 text-4xl font-bold tracking-tight text-slate-950">
+              <img src="/qq-96.png" alt="" width="52" height="52" className="rounded-2xl shadow-sm" />
+              <span><span className="text-indigo-700">Q</span>Shift</span>
             </div>
           </div>
           <div className="absolute inset-x-0 bottom-0 top-28 overflow-hidden bg-white">
               <picture>
-                <source media="(min-width: 960px)" srcSet={loginIllustration} />
+                <source media="(min-width: 1024px)" srcSet={loginIllustration} />
                 <img
                 src="data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs="
                 alt="Khoảnh khắc vui vẻ của đội ngũ QShift"
@@ -208,7 +211,7 @@ export default function Login() {
           <div className="mx-auto w-full max-w-md">
             <div className="mb-4 flex items-center justify-between lg:justify-end">
               <span className="flex items-center gap-1.5 text-xl font-bold text-indigo-600 lg:hidden">
-                <img src="/qq-192.png" alt="" className="h-8 w-8 rounded-lg" /> QShift
+                <img src="/qq-96.png" alt="" className="h-8 w-8 rounded-lg" /> QShift
               </span>
               <div className="ml-auto mr-2 lg:hidden"><InstallApp compact /></div>
               <ThemeSwitch />

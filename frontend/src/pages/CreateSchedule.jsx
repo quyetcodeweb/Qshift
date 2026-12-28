@@ -2,7 +2,7 @@ import ReserveCountField from "../components/ReserveCountField";
 import { settingRows } from "../utils/scheduleModes";
 import { useLocation, useNavigate } from "react-router-dom";
 import { lazy, Suspense } from "react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import axios from "axios";
 import {
   AdjustmentsHorizontalIcon,
@@ -162,22 +162,30 @@ export default function CreateSchedule() {
   const [scheduleEmployeePickerOpen, setScheduleEmployeePickerOpen] =
     useState(false);
 
+  const pendingRange = useRef(null);
   const fetchSchedules = useCallback(
-    async (month = viewMonth || "all", year = viewYear || "all") => {
+    async () => {
+      const month = viewMonth || "all";
+      const year = viewYear || "all";
+      pendingRange.current?.abort();
+      const controller = new AbortController();
+      pendingRange.current = controller;
       try {
         setLoading(true);
         const res = await axios.get(
           `${API_URL}/schedules/current?month=${month}&year=${year}`,
           {
-            headers: authHeaders(),
+            headers: authHeaders(), signal: controller.signal,
           },
         );
+        if (controller.signal.aborted) return;
         setSchedules(res.data || []);
       } catch (err) {
+        if (controller.signal.aborted) return;
         console.error("[CreateSchedule] schedules:", err);
         setSchedules([]);
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       }
     },
     [viewMonth, viewYear],
@@ -191,7 +199,7 @@ export default function CreateSchedule() {
   }, []);
 
   const fetchEmployees = useCallback(async () => {
-    const res = await axios.get(`${API_URL}/employees`, {
+    const res = await axios.get(`${API_URL}/employees?compact=1`, {
       headers: authHeaders(),
     });
     setEmployees(res.data || []);
@@ -215,7 +223,14 @@ export default function CreateSchedule() {
 
   useEffect(() => {
     fetchSchedules();
+    return () => pendingRange.current?.abort();
   }, [fetchSchedules]);
+
+  function refreshPeriod(month, year) {
+    if (viewMonth === month && viewYear === year) return fetchSchedules();
+    setViewMonth(month);
+    setViewYear(year);
+  }
 
   useEffect(() => {
     fetchShifts();
@@ -414,9 +429,7 @@ export default function CreateSchedule() {
       }
       setEditingSchedule(null);
       const [year, month] = scheduleForm.work_date.split("-");
-      setViewYear(year);
-      setViewMonth(String(Number(month)));
-      fetchSchedules(String(Number(month)), year);
+      refreshPeriod(String(Number(month)), year);
       window.appPopup?.({
         type: "success",
         title: editingSchedule
@@ -1536,9 +1549,7 @@ export default function CreateSchedule() {
             }}
             onGenerate={(result) => {
               if (result?.month && result?.year) {
-                setViewMonth(String(result.month));
-                setViewYear(String(result.year));
-                fetchSchedules(String(result.month), String(result.year));
+                refreshPeriod(String(result.month), String(result.year));
               } else {
                 fetchSchedules();
               }

@@ -22,6 +22,7 @@ function DeviceSection({ icon, title, children, onToggle }) {
 }
 
 export default function DeviceTools({ linked, cached }) {
+  const [showPush, setShowPush] = useState(false);
   const [showCalendar, setShowCalendar] = useState(false);
   const [legacyRevoked, setLegacyRevoked] = useState(false);
   const [status, setStatus] = useState(null);
@@ -41,7 +42,7 @@ export default function DeviceTools({ linked, cached }) {
     if ("serviceWorker" in navigator) navigator.serviceWorker.ready.then(async reg => {
       if (!current) return;
       setReady(true);
-      if (!supported) return;
+      if (!supported || !showPush) return;
       try {
         const sub = await reg.pushManager.getSubscription();
         const { data } = await api.post("/personal/push/status", { endpoint: sub?.endpoint });
@@ -56,7 +57,7 @@ export default function DeviceTools({ linked, cached }) {
       current = false;
       document.removeEventListener("visibilitychange", resume);
     };
-  }, [revision]);
+  }, [revision, showPush]);
 
   async function perform(fn) {
     setNote("");
@@ -112,7 +113,8 @@ export default function DeviceTools({ linked, cached }) {
       <InstallApp />
       <p>{cached && ready ? "Đã lưu lịch cá nhân. Khi mất mạng, mở lại Qshift để xem bản chỉ đọc trong khi phiên còn hiệu lực." : "Chưa sẵn sàng ngoại tuyến. Mở lại bằng kết nối HTTPS và cho phép lưu dữ liệu."}</p>
     </DeviceSection>
-    <DeviceSection icon={BellIcon} title="Thông báo đẩy và nhắc ca">
+    <DeviceSection icon={BellIcon} title="Thông báo đẩy và nhắc ca"
+      onToggle={event => setShowPush(event.currentTarget.open)}>
       {!supported || !ready ? <p>Dùng HTTPS và trình duyệt hỗ trợ thông báo. Trên iPhone, thêm Qshift vào màn hình chính từ Safari rồi mở bằng biểu tượng đã cài.</p>
         : !status ? <p>Đang kiểm tra thiết bị…</p>
         : <div className="space-y-2">

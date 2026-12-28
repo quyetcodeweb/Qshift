@@ -1,31 +1,41 @@
+import { pages } from "./utils/pageLoaders";
 import { lazy } from "react";
 import { Routes, Route, Navigate } from "react-router-dom";
 import Layout from "./components/Layout";
+import Login from "./pages/Login";
 import ProtectedRoute from "./components/ProtectedRoute";
 import { getRole, isLoggedIn } from "./utils/auth";
 
-const ShiftMarket = lazy(() => import("./pages/ShiftMarket"));
+const ShiftMarket = lazy(pages["/market"]);
 const EmployeeHome = lazy(() => import("./pages/EmployeeHome"));
 const Dashboard = lazy(() => import("./pages/Dashboard"));
-const Login = lazy(() => import("./pages/Login"));
-const EmployeePage = lazy(() => import("./pages/EmployeePage"));
-const ShiftsCalendar = lazy(() => import("./pages/ShiftsCalendar"));
-const AvailabilityPage = lazy(() => import("./pages/AvailabilityPage"));
-const NotificationPage = lazy(() => import("./pages/NotificationPage"));
-const CreateSchedule = lazy(() => import("./pages/CreateSchedule"));
-const AttendancePage = lazy(() => import("./pages/AttendancePage"));
-const AttendanceHistoryPage = lazy(() => import("./pages/AttendanceHistoryPage"));
-const ProfilePage = lazy(() => import("./pages/ProfilePage"));
-const PayrollPage = lazy(() => import("./pages/PayrollPage"));
-const ShiftSwapManagementPage = lazy(() => import("./pages/ShiftSwapManagementPage"));
-const StatisticsPage = lazy(() => import("./pages/StatisticsPage"));
+const EmployeePage = lazy(pages["/employeePage"]);
+const ShiftsCalendar = lazy(pages["/shifts"]);
+const AvailabilityPage = lazy(pages["/availabilityPage"]);
+const NotificationPage = lazy(pages["/notifications"]);
+const CreateSchedule = lazy(pages["/createSchedule"]);
+const AttendancePage = lazy(pages["/attendance"]);
+const AttendanceHistoryPage = lazy(pages["/attendance/history"]);
+const ProfilePage = lazy(pages["/profile"]);
+const PayrollPage = lazy(pages["/payroll"]);
+const ShiftSwapManagementPage = lazy(pages["/shiftSwaps"]);
+const StatisticsPage = lazy(pages["/statistics"]);
+
+// Read storage when the matching route mounts, including immediately after sign-in.
+function Home() {
+  return getRole() === "ADMIN" ? <Dashboard /> : <EmployeeHome />;
+}
+
+function LoginRoute() {
+  return isLoggedIn() ? <Navigate to="/" replace /> : <Login />;
+}
 
 function App() {
   return (
     <Routes>
       <Route
         path="/login"
-        element={isLoggedIn() ? <Navigate to="/" /> : <Login />}
+        element={<LoginRoute />}
       />
 
       <Route
@@ -36,12 +46,7 @@ function App() {
           </ProtectedRoute>
         }
       >
-        <Route
-          index
-          element={
-            getRole() === "ADMIN" ? <Dashboard /> : <EmployeeHome />
-          }
-        />
+        <Route index element={<Home />} />
 
         {/* ADMIN */}
         <Route

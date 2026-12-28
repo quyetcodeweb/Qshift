@@ -159,7 +159,7 @@ export default function AutoScheduleContent({
       setEmployeeRoles({});
       setEmployees([]);
       try {
-        const { data } = await axios.get(`${API_URL}/schedules/availability/${month}/${year}`, config);
+        const { data } = await axios.get(`${API_URL}/schedules/availability/${month}/${year}?compact=1`, config);
         if (controller.signal.aborted) return;
         if (!Array.isArray(data.employees) || !data.employee_roles || !data.availability) {
           setDataStatus("error");

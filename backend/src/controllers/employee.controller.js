@@ -16,7 +16,7 @@ export const createEmployee = async (req, res) => {
 
 export const getEmployees = async (req, res) => {
   try {
-    res.json(await employeeService.getEmployees());
+    res.json(await employeeService.getEmployees({ compact: req.query.compact === "1" }));
   } catch (err) {
     console.error("[getEmployees] Error:", err);
     res.status(500).json({ error: err.message });

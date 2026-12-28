@@ -181,14 +181,6 @@ function buildContiguousScheduleGroups(schedules) {
   return groups;
 }
 
-async function getCurrentUser(userId) {
-  const { rows: users } = await database.query(
-    "SELECT user_id, role FROM users WHERE user_id = $1",
-    [userId]
-  );
-  return users[0] || null;
-}
-
 async function getEmployeeByUserId(userId) {
   const { rows: employees } = await database.query(
     "SELECT employee_id FROM employees WHERE user_id = $1",
@@ -414,6 +406,7 @@ export async function scanMissingAttendanceNotifications() {
        JOIN shifts sh ON s.shift_id = sh.shift_id
        LEFT JOIN attendance a ON a.schedule_id = s.schedule_id
        WHERE s.status = 'PUBLISHED'
+         AND s.work_date BETWEEN (${TODAY_SQL}) - 1 AND ${TODAY_SQL}
          AND a.check_in IS NULL
          AND (
            CASE
@@ -500,7 +493,7 @@ export async function getTodayAttendance(req, res) {
   try {
     await scanMissingAttendanceNotificationsIfStale();
 
-    const user = await getCurrentUser(req.user?.user_id);
+    const user = req.user;
 
     if (!user) {
       return res.status(401).json({ message: "Invalid user" });
@@ -535,7 +528,7 @@ export async function getTodayAttendance(req, res) {
 
 export async function getAttendanceHistory(req, res) {
   try {
-    const user = await getCurrentUser(req.user?.user_id);
+    const user = req.user;
 
     if (!user) {
       return res.status(401).json({ message: "Invalid user" });
@@ -613,7 +606,7 @@ export async function getAttendanceSettings(req, res) {
 
 export async function updateAttendanceSettings(req, res) {
   try {
-    const user = await getCurrentUser(req.user?.user_id);
+    const user = req.user;
 
     if (!user || user.role !== "ADMIN") {
       return res.status(403).json({ message: "Chỉ admin mới có thể thiết lập chấm công" });
@@ -662,7 +655,7 @@ export async function updateAttendanceSettings(req, res) {
 
 export async function getLateRequestOptions(req, res) {
   try {
-    const user = await getCurrentUser(req.user?.user_id);
+    const user = req.user;
 
     if (!user) {
       return res.status(401).json({ message: "Invalid user" });
@@ -719,7 +712,7 @@ export async function getLateRequestOptions(req, res) {
 
 export async function markAttendance(req, res) {
   try {
-    const user = await getCurrentUser(req.user?.user_id);
+    const user = req.user;
 
     if (!user) {
       return res.status(401).json({ message: "Invalid user" });
@@ -873,7 +866,7 @@ export async function markAttendance(req, res) {
 
 export async function requestLateAttendance(req, res) {
   try {
-    const user = await getCurrentUser(req.user?.user_id);
+    const user = req.user;
 
     if (!user) {
       return res.status(401).json({ message: "Invalid user" });
@@ -951,7 +944,7 @@ export async function requestLateAttendance(req, res) {
 
 export async function respondLateAttendance(req, res) {
   try {
-    const user = await getCurrentUser(req.user?.user_id);
+    const user = req.user;
 
     if (!user || user.role !== "ADMIN") {
       return res.status(403).json({ message: "Bạn không có quyền xử lý yêu cầu này" });
@@ -1012,7 +1005,7 @@ export async function respondLateAttendance(req, res) {
 
 async function markAttendanceLegacy(req, res) {
   try {
-    const user = await getCurrentUser(req.user?.user_id);
+    const user = req.user;
 
     if (!user) {
       return res.status(401).json({ message: "Invalid user" });

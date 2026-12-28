@@ -79,8 +79,8 @@ export const createEmployee = async (data) => {
   }
   
 };
-export const getEmployees = async () => {
-  return await employeeModel.getEmployees();
+export const getEmployees = async (options) => {
+  return await employeeModel.getEmployees(options);
 };
 
 export const getMyProfile = async (userId) => {

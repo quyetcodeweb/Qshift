@@ -20,14 +20,6 @@ function normalizeDateRange({ startDate, endDate }) {
   };
 }
 
-async function getUser(userId) {
-  const { rows: users } = await database.query(
-    "SELECT user_id, role FROM users WHERE user_id = $1",
-    [userId]
-  );
-  return users[0] || null;
-}
-
 async function getEmployeeByUserId(userId) {
   const { rows: employees } = await database.query(
     "SELECT employee_id FROM employees WHERE user_id = $1",
@@ -322,7 +314,7 @@ function buildPayrollRows(details) {
 
 export async function getPayrollSummary(req, res) {
   try {
-    const user = await getUser(req.user?.user_id);
+    const user = req.user;
 
     if (!user) {
       return res.status(401).json({ message: "Invalid user" });
@@ -394,7 +386,7 @@ export async function getPayrollSummary(req, res) {
 
 export async function getPayrollSettings(req, res) {
   try {
-    const user = await getUser(req.user?.user_id);
+    const user = req.user;
     if (!user || user.role !== "ADMIN") {
       return res.status(403).json({ message: "Admin access required" });
     }
@@ -408,7 +400,7 @@ export async function getPayrollSettings(req, res) {
 
 export async function updatePayrollSettings(req, res) {
   try {
-    const user = await getUser(req.user?.user_id);
+    const user = req.user;
     if (!user || user.role !== "ADMIN") {
       return res.status(403).json({ message: "Admin access required" });
     }
@@ -431,7 +423,7 @@ export async function updatePayrollSettings(req, res) {
 
 export async function resolvePayrollSchedule(req, res) {
   try {
-    const user = await getUser(req.user?.user_id);
+    const user = req.user;
     if (!user || user.role !== "ADMIN") {
       return res.status(403).json({ message: "Admin access required" });
     }
@@ -489,7 +481,7 @@ export async function resolvePayrollSchedule(req, res) {
 
 export async function createPayrollAdjustment(req, res) {
   try {
-    const user = await getUser(req.user?.user_id);
+    const user = req.user;
     if (!user || user.role !== "ADMIN") {
       return res.status(403).json({ message: "Admin access required" });
     }
@@ -541,7 +533,7 @@ export async function createPayrollAdjustment(req, res) {
 
 export async function getPayrollAdjustments(req, res) {
   try {
-    const user = await getUser(req.user?.user_id);
+    const user = req.user;
     if (!user) {
       return res.status(401).json({ message: "Invalid user" });
     }
@@ -594,7 +586,7 @@ export async function getPayrollAdjustments(req, res) {
 
 export async function undoPayrollResolution(req, res) {
   try {
-    const user = await getUser(req.user?.user_id);
+    const user = req.user;
     if (!user || user.role !== "ADMIN") {
       return res.status(403).json({ message: "Admin access required" });
     }
@@ -617,7 +609,7 @@ export async function undoPayrollResolution(req, res) {
 
 export async function submitPayrollFeedback(req, res) {
   try {
-    const user = await getUser(req.user?.user_id);
+    const user = req.user;
 
     if (!user) {
       return res.status(401).json({ message: "Invalid user" });
@@ -672,7 +664,7 @@ export async function submitPayrollFeedback(req, res) {
 
 export async function listPayrollFeedback(req, res) {
   try {
-    const user = await getUser(req.user?.user_id);
+    const user = req.user;
 
     if (!user || user.role !== "ADMIN") {
       return res.status(403).json({ message: "Admin access required" });
@@ -705,7 +697,7 @@ export async function listPayrollFeedback(req, res) {
 
 export async function respondPayrollFeedback(req, res) {
   try {
-    const user = await getUser(req.user?.user_id);
+    const user = req.user;
 
     if (!user || user.role !== "ADMIN") {
       return res.status(403).json({ message: "Admin access required" });
@@ -769,7 +761,7 @@ export async function respondPayrollFeedback(req, res) {
 
 export async function deletePayrollFeedback(req, res) {
   try {
-    const user = await getUser(req.user?.user_id);
+    const user = req.user;
     if (!user || user.role !== "ADMIN") {
       return res.status(403).json({ message: "Admin access required" });
     }

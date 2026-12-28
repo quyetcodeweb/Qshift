@@ -408,7 +408,7 @@ export default function StatisticsPage() {
       const headers = authHeaders();
       const employeeParam = employeeId !== "all" ? { employee_id: employeeId } : {};
       const [employeeRes, payrollRes] = await Promise.all([
-        axios.get(`${API_URL}/employees`, { headers, signal }),
+        axios.get(`${API_URL}/employees?compact=1`, { headers, signal }),
         axios.get(`${API_URL}/payroll/summary`, {
           headers, signal,
           params: { startDate: range.startDate, endDate: range.endDate, ...employeeParam },

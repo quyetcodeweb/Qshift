@@ -17,7 +17,7 @@ export const login = async (req, res) => {
     }
 
     const { rows } = await db.query(
-      "SELECT * FROM users WHERE username = $1",
+      "SELECT u.*, e.employee_id FROM users u LEFT JOIN employees e ON e.user_id = u.user_id AND u.role = 'EMPLOYEE' WHERE u.username = $1",
       [username],
     );
 
@@ -43,15 +43,7 @@ export const login = async (req, res) => {
       return res.status(400).json({ message: "Tên đăng nhập hoặc mật khẩu không đúng" });
     }
 
-    if (user.role === "EMPLOYEE") {
-      const { rows: empRows } = await db.query(
-        "SELECT employee_id FROM employees WHERE user_id = $1",
-        [user.user_id],
-      );
-      if (empRows.length > 0) {
-        user.employee_id = empRows[0].employee_id;
-      }
-    }
+    if (user.employee_id == null) delete user.employee_id;
 
     delete user.password;
 

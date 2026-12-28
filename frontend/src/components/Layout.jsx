@@ -1,10 +1,11 @@
+import { preparePage } from "../utils/pageLoaders";
 import InstallApp from "./InstallApp";
 import "./employeeView.css";
 import ThemeSwitch from "./ThemeSwitch";
 import ShiftAlarm from "./ShiftAlarm";
 import { AnimatePresence } from "motion/react";
 import { PopupOverlay, PopupPanel } from "./Popup";
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, Outlet, useLocation } from "react-router-dom";
 import {
   BellIcon,
@@ -13,7 +14,6 @@ import {
   XMarkIcon,
 } from "@heroicons/react/24/outline";
 import Sidebar, { AdminPasswordDialog } from "./Sidebar";
-import AiManagerChat from "./AiManagerChat";
 import {
   getMobilePrimaryNavigation,
   getNavigation,
@@ -21,6 +21,8 @@ import {
 } from "./navigation";
 import api from "../services/api";
 import { getRole, getUser, logout } from "../utils/auth";
+
+const AiManagerChat = lazy(() => import("./AiManagerChat"));
 
 function isItemActive(item, pathname) {
   const targetPath = item.path || item.to;
@@ -220,10 +222,22 @@ export default function Layout() {
 
   useEffect(() => {
     if (role !== "EMPLOYEE") return;
-    api
-      .get("/employees/me")
-      .then((response) => setProfile(response.data || null))
-      .catch(() => setProfile(null));
+    // The profile is only rendered by the desktop sidebar.
+    const desktop = window.matchMedia("(min-width: 1024px)");
+    const controller = new AbortController();
+    const load = () => {
+      if (!desktop.matches) return;
+      desktop.removeEventListener("change", load);
+      api.get("/employees/me", { signal: controller.signal })
+        .then(({ data }) => setProfile(data || null))
+        .catch(() => {});
+    };
+    desktop.addEventListener("change", load);
+    load();
+    return () => {
+      desktop.removeEventListener("change", load);
+      controller.abort();
+    };
   }, [role]);
 
   useEffect(() => {
@@ -236,7 +250,8 @@ export default function Layout() {
         setHasAvailabilityAccess(false);
       }
     };
-    refreshAvailability();
+    // The employee landing page already receives the current request with its agenda.
+    if (window.location.pathname !== "/") refreshAvailability();
     const intervalId = window.setInterval(() => {
       if (!document.hidden) refreshAvailability();
     }, 60000);
@@ -252,7 +267,8 @@ export default function Layout() {
   const moreItem = { to: "#more", label: "Thêm", icon: EllipsisHorizontalIcon };
 
   return (
-    <div data-employee-view={employeeView || undefined} className="min-h-dvh bg-[var(--qs-canvas)] lg:flex lg:h-dvh lg:overflow-hidden">
+    <div onPointerOver={preparePage} onFocus={preparePage} onPointerDown={preparePage}
+      data-employee-view={employeeView || undefined} className="min-h-dvh bg-[var(--qs-canvas)] lg:flex lg:h-dvh lg:overflow-hidden">
       {role === "EMPLOYEE" && <ShiftAlarm userId={user.user_id}/>}
       <a
         href="#main-content"
@@ -274,7 +290,7 @@ export default function Layout() {
       <div className="flex min-w-0 flex-1 flex-col lg:min-h-0">
         <header className="sticky top-0 z-20 flex h-16 items-center justify-between border-b border-slate-200 bg-white/95 px-4 backdrop-blur lg:hidden">
           <Link to="/" className="flex items-center gap-2 font-bold text-slate-950">
-            <img src="/qq-192.png" alt="" className="h-8 w-8 rounded-lg" />
+            <img src="/qq-96.png" alt="" className="h-8 w-8 rounded-lg" />
             QShift
           </Link>
           <div className="flex items-center gap-1">
@@ -298,7 +314,7 @@ export default function Layout() {
           className="min-w-0 flex-1 overflow-x-hidden px-4 py-5 pb-28 outline-none sm:px-6 lg:pb-12 lg:overflow-y-auto lg:px-8 lg:py-8"
         >
           <Suspense fallback={<p role="status" className="p-4 text-sm text-slate-600">Đang tải…</p>}>
-            <Outlet />
+            <Outlet context={setHasAvailabilityAccess} />
           </Suspense>
         </main>
       </div>
@@ -334,7 +350,7 @@ export default function Layout() {
           <AdminPasswordDialog onClose={() => setPasswordOpen(false)} />
         )}
       </AnimatePresence>
-      <AiManagerChat />
+      <Suspense fallback={null}><AiManagerChat /></Suspense>
     </div>
   );
 }

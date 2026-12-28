@@ -227,9 +227,7 @@ export default function Sidebar({
     >
       <div className="flex items-center justify-between gap-1 px-1 py-2">
         <Link to="/" className="flex items-center gap-2 rounded-lg">
-          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-600 text-lg font-bold text-white shadow-sm">
-            Q
-          </span>
+          <img src="/qq-96.png" alt="" width="36" height="36" className="rounded-xl shadow-sm" />
           <span className="text-lg font-bold tracking-tight text-slate-950">QShift</span>
         </Link>
         <div className="flex items-center gap-1">

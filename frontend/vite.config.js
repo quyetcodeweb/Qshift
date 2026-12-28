@@ -6,7 +6,7 @@ import react from '@vitejs/plugin-react'
 // Leave space around QQ for Android launchers that crop to a circle.
 function appIcons() {
   const png = readFileSync(new URL('./public/qq-512.png', import.meta.url)).toString('base64')
-  const icons = [180, 192, 'mask'].map(size => {
+  const icons = [96, 180, 192, 'mask'].map(size => {
     const mask = size === 'mask'
     const edge = mask ? 512 : size
     const inset = mask ? 48 : 0

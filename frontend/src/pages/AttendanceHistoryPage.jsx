@@ -69,7 +69,7 @@ export default function AttendanceHistoryPage() {
 
     const fetchEmployees = async () => {
       try {
-        const res = await axios.get(`${API_URL}/employees`, { headers: authHeaders() });
+        const res = await axios.get(`${API_URL}/employees?compact=1`, { headers: authHeaders() });
         setEmployees(res.data || []);
       } catch (err) {
         console.error("[AttendanceHistory] Load employees:", err);

@@ -13,18 +13,6 @@ function getAuthUserId(req) {
   return req.user?.user_id || req.user?.id;
 }
 
-async function getRequestRole(req) {
-  return (await getUserRole(getAuthUserId(req))) || req.user?.role || null;
-}
-
-async function getUserRole(userId) {
-  const { rows } = await database.query(
-    "SELECT role FROM users WHERE user_id = $1",
-    [userId],
-  );
-  return rows[0]?.role || null;
-}
-
 async function getEmployeeByUserId(userId, connection = database) {
   const { rows } = await connection.query(
     `SELECT employee_id, user_id, name FROM employees WHERE user_id = $1`,
@@ -205,7 +193,7 @@ export async function getShiftSwapOptions(req, res) {
 
 export async function deleteShiftSwapRequest(req, res) {
   try {
-    const role = await getRequestRole(req);
+    const role = req.user.role;
     if (role !== "ADMIN") {
       return res.status(403).json({ message: "Chỉ admin có thể xóa yêu cầu đổi ca" });
     }
@@ -366,7 +354,7 @@ export async function createShiftSwapRequest(req, res) {
 
 export async function getShiftSwapRequests(req, res) {
   try {
-    const role = await getRequestRole(req);
+    const role = req.user.role;
     const requests = await listSwapRequests({ userId: getAuthUserId(req), role });
     res.json(requests);
   } catch (error) {
@@ -472,7 +460,7 @@ export async function respondToShiftSwapRequest(req, res) {
 export async function cancelShiftSwapByAdmin(req, res) {
   try {
 
-    const role = await getRequestRole(req);
+    const role = req.user.role;
     if (role !== "ADMIN") {
       return res.status(403).json({ message: "Chỉ admin có quyền hủy yêu cầu" });
     }
