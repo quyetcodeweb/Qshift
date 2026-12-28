@@ -33,9 +33,9 @@ export async function saveDraftWithName(req, res) {
         } = shift;
 
         await connection.query(
-          `INSERT INTO draft_schedule_items (draft_id, employee_id, shift_id, work_date, role_id)
-           VALUES ($1, $2, $3, $4, $5)`,
-          [draftId, employee_id, shift_id, work_date, role_id]
+          `INSERT INTO draft_schedule_items (draft_id, employee_id, shift_id, work_date, role_id, is_reserve)
+           VALUES ($1, $2, $3, $4, $5, $6)`,
+          [draftId, employee_id, shift_id, work_date, shift.is_reserve ? null : role_id, shift.is_reserve === true]
         );
       }
 
@@ -45,7 +45,7 @@ export async function saveDraftWithName(req, res) {
         draft_id: draftId,
         name,
         message: "Bản nháp đã được lưu",
-        count: shifts.length,
+        count: shifts.filter(row => !row.is_reserve).length,
       });
     } catch (error) {
       await connection.query("ROLLBACK");
@@ -68,7 +68,8 @@ export async function getDraftsList(req, res) {
         ds.name,
         ds.month,
         ds.year,
-        COUNT(dsi.id) as shift_count,
+        COUNT(dsi.id) FILTER (WHERE NOT dsi.is_reserve) AS shift_count,
+        COUNT(dsi.id) FILTER (WHERE dsi.is_reserve) AS reserve_count,
         ds.created_at,
         u.username as created_by
       FROM draft_schedules ds
@@ -111,13 +112,14 @@ export async function getDraftDetail(req, res) {
         TO_CHAR(sh.end_time, 'HH24:MI:SS') as end_time,
         dsi.work_date,
         dsi.role_id,
+        dsi.is_reserve,
         r.role_name
       FROM draft_schedule_items dsi
       LEFT JOIN employees e ON dsi.employee_id = e.employee_id
       LEFT JOIN shifts sh ON dsi.shift_id = sh.shift_id
       LEFT JOIN roles r ON dsi.role_id = r.role_id
       WHERE dsi.draft_id = $1
-      ORDER BY dsi.work_date, dsi.shift_id`,
+      ORDER BY dsi.work_date, dsi.shift_id, dsi.is_reserve`,
       [draft_id]
     );
 
@@ -181,14 +183,14 @@ export async function updateDraftByName(req, res) {
         }
 
         await connection.query(
-          `INSERT INTO draft_schedule_items (draft_id, employee_id, shift_id, work_date, role_id)
-           VALUES ($1, $2, $3, $4, $5)`,
-          [draft_id, employee_id, shift_id, String(work_date).slice(0, 10), role_id || null]
+          `INSERT INTO draft_schedule_items (draft_id, employee_id, shift_id, work_date, role_id, is_reserve)
+           VALUES ($1, $2, $3, $4, $5, $6)`,
+          [draft_id, employee_id, shift_id, String(work_date).slice(0, 10), shift.is_reserve ? null : role_id || null, shift.is_reserve === true]
         );
       }
 
       await connection.query("COMMIT");
-      res.json({ message: "Bản nháp đã được cập nhật", count: shifts.length });
+      res.json({ message: "Bản nháp đã được cập nhật", count: shifts.filter(row => !row.is_reserve).length });
     } catch (error) {
       await connection.query("ROLLBACK");
       throw error;

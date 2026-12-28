@@ -17,7 +17,7 @@ router.use((_req, res, next) => {
 });
 
 async function sendCalendar(res, userId, range = { daysBack: 30, daysAhead: 365 }) {
-  const rows = await personalShifts(userId, range);
+  const rows = await personalShifts(userId, { ...range, includeReserves: true });
   res.set("Referrer-Policy", "no-referrer");
   res.set("X-Robots-Tag", "noindex, nofollow");
   res.type("text/calendar").send(calendarFile(rows, userId));

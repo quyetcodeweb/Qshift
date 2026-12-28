@@ -1,6 +1,6 @@
 import { closeScheduleGaps, rankCandidates } from "./scheduleRanking.js";
 import { isCalendarDate, shiftBounds, intersects } from "../../../shared/shiftTime.mjs";
-import { activeEmployee, loadStaff, inTransaction, writeAssignments } from "./assignment.service.js";
+import { activeEmployee, invalidAssignment, loadStaff, inTransaction, writeAssignments } from "./assignment.service.js";
 import database from "../config/db.js";
 import { isRoleMap, planRoles, RoleAllocationError } from "./roleAllocation.js";
 import { matchRoles } from "../../../shared/roleMatching.mjs";
@@ -12,11 +12,19 @@ import {
   getScheduleSettings,
 } from "../models/schedule.model.js";
 
+export function validateReserveCount(count) {
+  if (!Number.isSafeInteger(count) || count < 0 || count > 2147483647) {
+    throw invalidAssignment("Số nhân viên dự phòng phải là số nguyên không âm.");
+  }
+  return count;
+}
+
 export async function generateSchedule({
   month,
   year,
   shifts,
   constraints,
+  reserve_count: requestedReserves,
   detailed_requirements,
   role_requirements: roleRequirementsOverride,
   weekday_role_requirements: weekdayRoles = {},
@@ -87,9 +95,9 @@ export async function generateSchedule({
     }));
     const people = new Map(employees.map(emp => [emp.employee_id, emp]));
     const qualifications = new Map(employees.map(emp => [emp.employee_id, new Set(emp.roles.map(Number))]));
-    const schedulingSettings = normalizeScheduleSettings(
-      schedulingSettingsOverride || await getScheduleSettings()
-    );
+    const settings = schedulingSettingsOverride || await getScheduleSettings();
+    const reserveCount = validateReserveCount(requestedReserves ?? settings.reserve_count ?? 0);
+    const schedulingSettings = normalizeScheduleSettings(settings);
     const hasRoleRequirementOverride =
       roleRequirementsOverride &&
       typeof roleRequirementsOverride === "object";
@@ -108,12 +116,20 @@ export async function generateSchedule({
 
     const employeeAvailability = await prepareAvailability(month, year);
     const calendar = new Map(employees.map(emp => [emp.employee_id, []]));
+    const reserveCounts = new Map();
     const employeeAssignmentCount = {};
     const monthlyDays = new Map(employees.map(emp => [emp.employee_id, new Set()]));
     // Include adjacent weeks for weekly limits, but count only this month's shifts for balancing.
     for (const row of await getExistingAssignments(targetMonth, targetYear)) {
       const id = row.employee_id;
-      calendar.get(id)?.push({ date: row.work_date, bounds: shiftBounds(row) });
+      const reserve = row.status === "RESERVE" || row.status === "DRAFT_RESERVE";
+      calendar.get(id)?.push({ date: row.work_date, bounds: shiftBounds(row), reserve });
+      if (reserve) {
+        if (Number(row.work_date.slice(5, 7)) === targetMonth) {
+          reserveCounts.set(id, (reserveCounts.get(id) || 0) + 1);
+        }
+        continue;
+      }
       if (Number(row.work_date.slice(5, 7)) === targetMonth) {
         monthlyDays.get(id)?.add(row.work_date);
         employeeAssignmentCount[id] = (employeeAssignmentCount[id] || 0) + 1;
@@ -199,7 +215,7 @@ export async function generateSchedule({
         const booked = calendar.get(id);
         if (booked.some(item => intersects(bounds, item.bounds))) return false;
         if (max_shifts_per_week > 0) {
-          const count = booked.filter(item => isInSameWeek(item.date, date)).length;
+          const count = booked.filter(item => !item.reserve && isInSameWeek(item.date, date)).length;
           if (count + 1 > max_shifts_per_week) return false;
         }
         return true;
@@ -280,6 +296,32 @@ export async function generateSchedule({
     if (schedulingSettings.prefer_consecutive_shifts) {
       closeScheduleGaps(generatedSchedule, cells, calendar, employeeAvailability, qualifications);
     }
+    // Freeze the main roster before booking backups. A backup occupies time
+    // but never consumes a job, a role, a working day or a workload quota.
+    const primary = generatedSchedule.slice();
+    if (reserveCount) {
+      const jobs = cells.map(cell => ({ cell, ids: eligibleIds(cell, employees) }));
+      jobs.sort((a, b) => a.ids.length - b.ids.length);
+      for (const { cell, ids } of jobs) {
+        const available = ids.filter(id => !calendar.get(id).some(item => intersects(item.bounds, cell.bounds)));
+        available.sort((a, b) => (reserveCounts.get(a) || 0) - (reserveCounts.get(b) || 0) ||
+          (employeeAssignmentCount[a] || 0) - (employeeAssignmentCount[b] || 0) || a - b);
+        const selected = available.slice(0, reserveCount);
+        for (const id of selected) {
+          calendar.get(id).push({ date: cell.date, bounds: cell.bounds, reserve: true });
+          reserveCounts.set(id, (reserveCounts.get(id) || 0) + 1);
+          generatedSchedule.push({
+            employee_id: id, shift_id: cell.shiftId, work_date: cell.date,
+            role_id: null, status: "DRAFT", is_reserve: true,
+          });
+        }
+        Object.assign(assignmentDetails[cell.date + "_" + cell.shiftId], {
+          reserve_required: reserveCount, reserve_assigned: selected.length,
+          reserve_shortfall: reserveCount - selected.length,
+        });
+      }
+    }
+
     // Keep preview order chronological even when scarce shifts are booked first.
     const shiftStarts = new Map(shiftDetails.map(shift => [Number(shift.shift_id), getShiftStartMinutes(shift)]));
     generatedSchedule.sort((a, b) => a.work_date.localeCompare(b.work_date) ||
@@ -304,8 +346,8 @@ export async function generateSchedule({
 
     // Calculate statistics
     const stats = {
-      total_shifts: generatedSchedule.length,
-      unique_employees: new Set(generatedSchedule.map((s) => s.employee_id))
+      total_shifts: primary.length,
+      unique_employees: new Set(primary.map((s) => s.employee_id))
         .size,
       work_dates: Object.keys(requirementsByDateShift).length,
       unfulfilled: Object.values(assignmentDetails).reduce(
@@ -316,8 +358,8 @@ export async function generateSchedule({
         (sum, d) => sum + (d.role_shortfall || 0),
         0
       ),
-      fulfillment_rate: enrichedShifts.length > 0
-        ? ((enrichedShifts.length /
+      fulfillment_rate: primary.length > 0
+        ? ((primary.length /
             Object.values(assignmentDetails).reduce(
               (sum, d) => sum + d.required,
               0
@@ -338,7 +380,7 @@ export async function generateSchedule({
       employee_generated_workday_counts: employeeGeneratedWorkdayCount
     };
   } catch (error) {
-    if (!(error instanceof RoleAllocationError)) console.error("[generateSchedule] ❌ Lỗi:", error.message);
+    if (!(error instanceof RoleAllocationError) && error.statusCode !== 400) console.error("[generateSchedule] ❌ Lỗi:", error.message);
     throw error;
   }
 }
@@ -354,7 +396,7 @@ async function getExistingAssignments(month, year) {
             sh.end_time
        FROM schedules s
        JOIN shifts sh ON sh.shift_id = s.shift_id
-      WHERE s.status IN ('DRAFT', 'PUBLISHED')
+      WHERE s.status IN ('DRAFT', 'PUBLISHED', 'DRAFT_RESERVE', 'RESERVE')
         AND s.work_date BETWEEN make_date($2::int, $1::int, 1) - 6
                             AND make_date($2::int, $1::int, 1) + interval '1 month 5 days'`,
     [month, year]
@@ -532,7 +574,7 @@ function isInSameWeek(date1, date2) {
 
 export async function saveDraftSchedule({ shifts }) {
   await inTransaction(client => writeAssignments(client, shifts, "DRAFT"));
-  return { message: "Bản nháp đã được lưu", count: shifts.length, status: "DRAFT" };
+  return { message: "Bản nháp đã được lưu", count: shifts.filter(row => !row.is_reserve).length, status: "DRAFT" };
 }
 
 export async function getSchedulesForEmployee(employeeId, month, year) {
@@ -546,7 +588,7 @@ export async function getSchedulesForEmployee(employeeId, month, year) {
       TO_CHAR(sh.start_time, 'HH24:MI:SS') as start_time,
       TO_CHAR(sh.end_time, 'HH24:MI:SS') as end_time,
       TO_CHAR(s.work_date, 'YYYY-MM-DD') as work_date,
-      s.status
+      s.status, s.status IN ('RESERVE', 'DRAFT_RESERVE') AS is_reserve
     FROM schedules s
     LEFT JOIN employees e ON s.employee_id = e.employee_id
     LEFT JOIN shifts sh ON s.shift_id = sh.shift_id
@@ -571,7 +613,7 @@ export async function getSchedulesForMonth(month, year) {
       TO_CHAR(sh.start_time, 'HH24:MI:SS') as start_time,
       TO_CHAR(sh.end_time, 'HH24:MI:SS') as end_time,
       TO_CHAR(s.work_date, 'YYYY-MM-DD') as work_date,
-      s.status
+      s.status, s.status IN ('RESERVE', 'DRAFT_RESERVE') AS is_reserve
     FROM schedules s
     LEFT JOIN employees e ON s.employee_id = e.employee_id
     LEFT JOIN shifts sh ON s.shift_id = sh.shift_id
@@ -593,11 +635,11 @@ export async function getDraftSchedules() {
       s.shift_id,
       sh.shift_name,
       s.work_date,
-      s.status
+      s.status, s.status IN ('RESERVE', 'DRAFT_RESERVE') AS is_reserve
     FROM schedules s
     JOIN employees e ON s.employee_id = e.employee_id
     JOIN shifts sh ON s.shift_id = sh.shift_id
-    WHERE s.status = 'DRAFT'
+    WHERE s.status IN ('DRAFT', 'DRAFT_RESERVE')
     ORDER BY s.work_date DESC
     LIMIT 100
   `;
@@ -609,7 +651,7 @@ export async function getDraftSchedules() {
 export async function deleteDraftSchedule(scheduleId) {
   const query = `
     DELETE FROM schedules 
-    WHERE schedule_id = $1 AND status = 'DRAFT'
+    WHERE schedule_id = $1 AND status IN ('DRAFT', 'DRAFT_RESERVE')
   `;
 
   await database.query(query, [scheduleId]);

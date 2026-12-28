@@ -25,3 +25,8 @@ test("apply a reviewed subset once and reject results predating manual edits", (
   assert.equal(applyPreview(next, schedule, chosen), next);
   assert.equal(applyPreview(schedule, schedule, []), schedule);
 });
+
+test("QQ receives reserve flags for conflict detection and shift counts", () => {
+  const body = previewRequest({ ...schedule, generated_shifts: [{ ...row, is_reserve: true }] }, "Số ca");
+  assert.equal(body.generated_shifts[0].is_reserve, true);
+});

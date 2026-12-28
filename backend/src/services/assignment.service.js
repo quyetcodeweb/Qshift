@@ -35,13 +35,22 @@ function positive(value) {
 }
 
 export function normalizeAssignment(row) {
+  if (row?.is_reserve != null && typeof row.is_reserve !== "boolean") {
+    throw invalidAssignment("Loại phân công không hợp lệ.");
+  }
   if (!isCalendarDate(row?.work_date)) throw invalidAssignment("Ngày làm việc không hợp lệ.");
   return {
     employee_id: positive(row.employee_id),
     shift_id: positive(row.shift_id),
-    role_id: row.role_id == null || row.role_id === "" ? null : positive(row.role_id),
+    ...(row.is_reserve ? { is_reserve: true } : {}),
+    role_id: row.is_reserve || row.role_id == null || row.role_id === "" ? null : positive(row.role_id),
     work_date: row.work_date,
   };
+}
+
+function assignmentStatus(row, status) {
+  if (!row.is_reserve) return status;
+  return status === "PUBLISHED" ? "RESERVE" : "DRAFT_RESERVE";
 }
 
 export function loadStaff(client = database, ids = null, lock = false) {
@@ -92,7 +101,8 @@ export async function checkAssignments(client, assignments, {
     const conflict = calendar.find(other => {
       // Identical persisted rows can be updated or promoted. Never skip an incoming row.
       if (upsertStatus && other.status && other.work_date === row.work_date && other.shift_id === row.shift_id &&
-          (other.status === upsertStatus || upsertStatus === "PUBLISHED")) return false;
+          (other.status === assignmentStatus(row, upsertStatus) ||
+            (upsertStatus === "PUBLISHED" && other.status === assignmentStatus(row, "DRAFT")))) return false;
       return intersects(bounds, other.bounds);
     });
     if (conflict) {
@@ -107,16 +117,16 @@ export async function checkAssignments(client, assignments, {
 export async function writeAssignments(client, assignments, status, { allowUpdate = true } = {}) {
   const rows = await checkAssignments(client, assignments, { upsertStatus: allowUpdate ? status : undefined });
   if (!rows.length) return [];
-  const input = JSON.stringify(rows);
-  const source = "jsonb_to_recordset($1::jsonb) AS x(employee_id int, shift_id int, work_date date, role_id int)";
+  const input = JSON.stringify(rows.map(row => ({ ...row, status: assignmentStatus(row, status) })));
+  const source = "jsonb_to_recordset($1::jsonb) AS x(employee_id int, shift_id int, work_date date, role_id int, status text)";
   if (status === "PUBLISHED") {
     await client.query("DELETE FROM schedules s USING " + source +
-      " WHERE s.status='DRAFT' AND s.employee_id=x.employee_id AND s.shift_id=x.shift_id AND s.work_date=x.work_date", [input]);
+      " WHERE s.status IN ('DRAFT','DRAFT_RESERVE') AND s.employee_id=x.employee_id AND s.shift_id=x.shift_id AND s.work_date=x.work_date", [input]);
   }
   const saved = await client.query(
     "INSERT INTO schedules(employee_id, shift_id, work_date, role_id, status) " +
-    "SELECT employee_id, shift_id, work_date, role_id, $2 FROM " + source +
+    "SELECT employee_id, shift_id, work_date, role_id, status FROM " + source +
     " ON CONFLICT (employee_id, work_date, shift_id, status) DO UPDATE SET role_id=EXCLUDED.role_id RETURNING schedule_id",
-    [input, status]);
+    [input]);
   return saved.rows;
 }

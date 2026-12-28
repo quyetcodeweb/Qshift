@@ -3,6 +3,7 @@ export function previewRequest(schedule, message, employeeId, allowUnregistered)
     month: schedule.month, year: schedule.year, message, employeeId, allowUnregistered,
     generated_shifts: schedule.generated_shifts.map(row => ({
       work_date: String(row.work_date).slice(0, 10), shift_id: Number(row.shift_id),
+      ...(row.is_reserve ? { is_reserve: true } : {}),
       employee_id: Number(row.employee_id), role_id: row.role_id ? Number(row.role_id) : null,
     })),
     assignment_details: Object.fromEntries(Object.entries(schedule.assignment_details).map(([key, cell]) => [

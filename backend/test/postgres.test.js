@@ -59,7 +59,7 @@ test("Qshift API with an isolated PostgreSQL schema", async t => {
   await client.query("UPDATE market_policy SET require_review=true");
   await applySchema(client);
   assert.deepEqual((await client.query("SELECT version FROM qshift_migrations ORDER BY version"))
-    .rows.map((row) => row.version), [1, 2, 3, 4, 5, 6, 7]);
+    .rows.map((row) => row.version), [1, 2, 3, 4, 5, 6, 7, 8]);
 
   // All requests use the outer transaction, including API transactions via savepoints.
   const commands = { BEGIN: "SAVEPOINT api", COMMIT: "RELEASE SAVEPOINT api", ROLLBACK: "ROLLBACK TO SAVEPOINT api" };
@@ -388,6 +388,47 @@ test("Qshift API with an isolated PostgreSQL schema", async t => {
   await publish([shift], { supplemental_requests: [{ shift_id: 99999, work_date }] });
   assert.equal((await query("SELECT * FROM schedules")).rowCount, 0);
   assert.equal((await query("SELECT * FROM notifications WHERE type='SCHEDULE_PUBLISHED'")).rowCount, 0);
+  {
+    await query("SAVEPOINT reserve_lifecycle");
+    await query("INSERT INTO employee_availability(employee_id,shift_id,work_date) VALUES ($1,$2,$3)",
+      [b.employee_id, shift_id, work_date]);
+    await api("/schedules/settings", "POST", { reserve_count: 1 });
+    assert.equal((await api("/schedules/settings")).reserve_count, 1);
+    const auto = { ...period, shifts: [{ shift_id }], detailed_requirements: { [work_date]: { [shift_id]: 1 } },
+      role_requirements: { [shift_id]: { [role_id]: { mode: "required", required_count: 1 } } } };
+    await api("/schedules/auto-generate", "POST", { ...auto, reserve_count: -1 }, admin, 400);
+    assert.equal((await api("/schedules/auto-generate", "POST", { ...auto, reserve_count: 0 })).generated_shifts.length, 1);
+    const roster = await api("/schedules/auto-generate", "POST", auto);
+    assert.equal(roster.stats.total_shifts, 1);
+    assert.equal(roster.generated_shifts.find(row => row.is_reserve).employee_id, b.employee_id);
+    const named = { ...period, name: "Backups", shifts: roster.generated_shifts };
+    const saved = await api("/schedules/drafts", "POST", named);
+    assert.equal(saved.count, 1);
+    const path = "/schedules/drafts/" + saved.draft_id;
+    await api(path, "PUT", named);
+    const { items } = await api(path);
+    assert.equal(items.filter(row => row.is_reserve).length, 1);
+    await publish(items, {}, 200);
+    const queryPeriod = "?" + new URLSearchParams(period);
+    const calendar = await api("/schedules/current" + queryPeriod, "GET", undefined, bob);
+    assert.equal(calendar.length, 2);
+    const backup = calendar.find(row => row.is_reserve);
+    assert.equal(backup.employee_id, b.employee_id);
+    const getBobStats = async () => (await api("/schedules/stats" + queryPeriod)).stats.find(r => r.employee_id === b.employee_id);
+    assert.equal((await getBobStats()).total_shifts, 0);
+    assert.equal((await getBobStats()).total_hours, "0.00");
+    assert.equal((await api("/personal/today","GET",undefined,bob)).shifts.length, 0);
+    const feed = await fetch(base + "/personal/calendar.ics?" + new URLSearchParams({ from: work_date, to: work_date }),
+      { headers: { Authorization: "Bearer " + bob } });
+    assert.match(await feed.text(), /SUMMARY:Night · Dự phòng/);
+    const exported = await api("/schedules/export/preview", "POST", { startDate: work_date, endDate: work_date });
+    assert.equal(exported.summary.scheduledCount, 1);
+    assert.ok(JSON.stringify(exported.days).includes("Dự phòng"));
+    await publish([{ ...shift, employee_id: b.employee_id, role_id: null }]);
+    await api("/schedules/" + backup.schedule_id, "PUT", { ...backup, status: "PUBLISHED" });
+    assert.equal((await getBobStats()).total_shifts, 1);
+    await query("ROLLBACK TO SAVEPOINT reserve_lifecycle");
+  }
   await query("SAVEPOINT combined_publication");
   const combined = await publish([shift], {
     supplemental_requests: [{ shift_id, work_date, role_id, count: 2 }],

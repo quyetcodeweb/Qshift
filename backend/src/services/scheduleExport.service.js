@@ -238,7 +238,7 @@ export async function getPublishedSchedulesForExport(
     `SELECT
        s.schedule_id,
        s.employee_id,
-       e.name AS employee_name,
+       e.name AS employee_name, s.status = 'RESERVE' AS is_reserve,
        s.shift_id,
        sh.shift_name,
        TO_CHAR(sh.start_time, 'HH24:MI:SS') AS start_time,
@@ -247,7 +247,7 @@ export async function getPublishedSchedulesForExport(
      FROM schedules s
      LEFT JOIN employees e ON e.employee_id = s.employee_id
      LEFT JOIN shifts sh ON sh.shift_id = s.shift_id
-     WHERE s.status = 'PUBLISHED'
+     WHERE s.status IN ('PUBLISHED', 'RESERVE')
        AND s.work_date BETWEEN $1 AND $2
      ORDER BY s.work_date ASC, sh.start_time ASC, s.schedule_id ASC`,
     [startDate, endDate],
@@ -289,7 +289,7 @@ export function createScheduleExportPreviewFromRows(
     const day = daysByDate.get(String(row.work_date || "").slice(0, 10));
     const shiftId = Number(row.shift_id);
     if (!day || !groupsById.has(shiftId)) return;
-    day.assignments[shiftId].push(toDisplayName(row.employee_name));
+    day.assignments[shiftId].push(toDisplayName(row.employee_name) + (row.is_reserve ? " (Dự phòng)" : ""));
   });
 
   shiftGroups.forEach((group) => {
@@ -315,7 +315,7 @@ export function createScheduleExportPreviewFromRows(
     shiftGroups,
     days,
     summary: {
-      scheduledCount: scheduleRows.length,
+      scheduledCount: scheduleRows.filter(row => !row.is_reserve).length,
       shiftGroupCount: shiftGroups.length,
       dayCount: days.length,
     },

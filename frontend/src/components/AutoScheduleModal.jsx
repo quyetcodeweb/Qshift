@@ -1,3 +1,4 @@
+import ReserveCountField from "./ReserveCountField";
 import PreviewDialog from "./SchedulePreviewDialog";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button } from "@material-tailwind/react/components/Button";
@@ -47,6 +48,7 @@ export default function AutoScheduleContent({
   const [year, month] = period.split("-").map(Number);
   const current = setup.months[period] || blankSetup;
   const { plan, staffing } = current;
+  const [defaultReserves, setDefaultReserves] = useState(0);
   const [showTemplates, setShowTemplates] = useState(false);
   const [assistantOpen, setAssistantOpen] = useState(false);
 
@@ -55,7 +57,8 @@ export default function AutoScheduleContent({
     onAssistantExit();
   }
 
-  async function acceptAssistant(target, config, generate) {
+  async function acceptAssistant(target, nextConfig, generate) {
+    const config = { ...nextConfig, reserveCount: setup.months[target]?.reserveCount };
     const [targetYear, targetMonth] = target.split("-").map(Number);
     if (generate) {
       const error = await generatePreview(targetYear, targetMonth, config);
@@ -125,12 +128,14 @@ export default function AutoScheduleContent({
   const fetchBaseData = useCallback(async () => {
     try {
       setLoadingBaseData(true);
-      const [shiftRes, roleRes] = await Promise.all([
+      const [shiftRes, roleRes, settingsRes] = await Promise.all([
         axios.get(`${API_URL}/shifts`, { headers: authHeaders() }),
         axios.get(`${API_URL}/roles`, { headers: authHeaders() }),
+        axios.get(`${API_URL}/schedules/settings`, { headers: authHeaders() }),
       ]);
 
       const shiftList = shiftRes.data || [];
+      setDefaultReserves(settingsRes.data.reserve_count ?? 0);
       setShifts(shiftList);
       setRoles(roleRes.data || []);
     } catch (err) {
@@ -190,7 +195,7 @@ export default function AutoScheduleContent({
       if (!confirmed) return;
     }
 
-    updateSetup(blankSetup);
+    updateSetup({ ...blankSetup, reserveCount: undefined });
     setNotice("");
   };
 
@@ -199,7 +204,7 @@ export default function AutoScheduleContent({
     updateSetup({ staffing: setValue(staffing, id, scope, next) });
   };
 
-  const generatePreview = async (year, month, { staffing, plan }) => {
+  const generatePreview = async (year, month, { staffing, plan, reserveCount }) => {
     const detailed = monthDemand(staffing, shifts, year, month);
     const issue = describeAllocations(shifts, detailed, plan.base, plan.days, plan.weekdays)
       .find((item) => item.warning);
@@ -245,6 +250,7 @@ export default function AutoScheduleContent({
           month,
           year,
           shifts: shiftsWithRequirements,
+          reserve_count: reserveCount ?? defaultReserves,
           detailed_requirements: normalizedDetailed,
           role_requirements: plan.base,
           weekday_role_requirements: plan.weekdays,
@@ -306,6 +312,7 @@ export default function AutoScheduleContent({
       shift_id: shift.shift_id,
       work_date: String(shift.work_date).slice(0, 10),
       role_id: shift.role_id || null,
+      is_reserve: Boolean(shift.is_reserve),
       status,
     }));
 
@@ -468,6 +475,15 @@ export default function AutoScheduleContent({
                     </Select>
                   </div>
 
+                  <ReserveCountField monthly value={current.reserveCount ?? defaultReserves}
+                    disabled={loadingBaseData || loading}
+                    onChange={reserveCount => updateSetup({ reserveCount: reserveCount === defaultReserves ? undefined : reserveCount })} />
+                  {current.reserveCount != null && current.reserveCount !== defaultReserves && (
+                    <button type="button" className="justify-self-end text-xs font-semibold text-indigo-700 hover:underline"
+                      onClick={() => updateSetup({ reserveCount: undefined })}>
+                      Dùng mặc định ({defaultReserves} người dự phòng mỗi ca)
+                    </button>
+                  )}
                   <div className="relative flex h-11 rounded-xl bg-slate-100 p-1" role="group" aria-label="Cách nhập nhu cầu">
                     <span
                       className={`absolute top-1 h-9 w-[calc(50%-4px)] rounded-full bg-white shadow-sm transition-transform duration-200 ${

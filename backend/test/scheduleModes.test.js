@@ -149,3 +149,54 @@ test("notification recipient must be a single valid address", () => {
     assert.equal(recipientEmail(value),null);
   }
 });
+
+test("all ranking modes finish the same main roster before adding registered backups", async t => {
+  const run = simulate(t, {
+    people: [1,2,3,4,5,6],
+    eligible: (id,slot) => id !== 6 && (slot !== 2 || id === 1),
+    shifts: [morning,shift(2,"10:00","14:00"),evening],
+    demand: { [first]:{1:1,2:1,3:1}, [second]:{1:0,3:1} },
+  });
+  const options = { role_requirements:{1:{10:{mode:"required",required_count:1}}} };
+  for (let mask = 0; mask < 16; mask++) {
+    const settings = Object.fromEntries(flags.map((f,i)=>[f,Boolean(mask & (1<<i))]));
+    const main = await run(settings, options);
+    const both = await run(settings, { ...options, reserve_count:2 });
+    assert.deepEqual(both.generated_shifts.filter(r => !r.is_reserve), main.generated_shifts);
+    assert.deepEqual(both.stats, main.stats);
+    assert.deepEqual(both.employee_generated_counts, main.employee_generated_counts);
+    assert.deepEqual(both.employee_generated_workday_counts, main.employee_generated_workday_counts);
+    const backups = both.generated_shifts.filter(r => r.is_reserve);
+    assert.equal(backups.length, 6);
+    assert.equal(both.assignment_details[first + "_2"].reserve_shortfall, 2);
+    assert.ok(backups.every(r => r.employee_id !== 6 && r.role_id === null));
+    for (const row of backups) {
+      assert.ok(!both.generated_shifts.some(other => other !== row && row.employee_id === other.employee_id &&
+        intersects(shiftBounds(row), shiftBounds(other))));
+    }
+  }
+});
+
+test("overnight reserves block overlaps but never consume shift limits", async t => {
+  const night = shift(3,"22:00","08:00");
+  const run = simulate(t, { shifts:[night,morning,noon], people:[1,2,3],
+    booked:[{...existing(3,first,night), status:"RESERVE"}],
+    demand:{[first]:{3:1}, [second]:{1:1,2:1}} });
+  const result = await run({}, {reserve_count:1, constraints:{max_shifts_per_week:1,max_shifts_per_month:1}});
+  assert.equal(result.employee_generated_counts[3], 1);
+  assert.equal(result.generated_shifts.find(r => r.employee_id === 3).shift_id, 2);
+  assert.equal(result.stats.total_shifts, 3);
+  assert.equal(result.generated_shifts.length, 3);
+});
+
+test("backups rotate, cannot cover a missing mandatory role and cannot double book overnight", async t => {
+  const run = simulate(t,{people:[1,2,3],shifts:[morning,noon,shift(3,"22:00","08:00")],
+    demand:{[first]:{1:1,2:1,3:1}, [second]:{1:1}}});
+  const result = await run({}, {reserve_count:1, role_requirements:{2:{20:{mode:"required",required_count:1}}}});
+  assert.equal(result.stats.unfulfilled,1);
+  assert.equal(result.stats.role_unfulfilled,1);
+  const backups = result.generated_shifts.filter(r => r.is_reserve);
+  assert.equal(backups.length,3);
+  assert.notEqual(backups[0].employee_id,backups[1].employee_id);
+  assert.equal(result.assignment_details[first+"_2"].assigned,0);
+});

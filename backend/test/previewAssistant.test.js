@@ -132,3 +132,11 @@ test("reject invalid dates from preview rows and requirements", () => {
   assert.throws(() => planPreview({ ...input, generated_shifts: [row(1, "2027-01-01")] }, fill, data), { statusCode: 400 });
   assert.throws(() => planPreview({ ...input, assignment_details: { "2026-12-32_10": { required: 1 } } }, fill, data), { statusCode: 400 });
 });
+
+test("a reserve occupies time without covering the shift or counting as work", () => {
+  const preview = { ...input, generated_shifts:[{ ...row(2), is_reserve:true }] };
+  assert.equal(planPreview(preview, { action:"counts", person:employees[1] }, data).report[0].detail, "0 ca");
+  assert.equal(planPreview(preview, fill, data).additions.length, 1);
+  const general = { ...preview, assignment_details:{ [day+"_10"]:{ required:1 } } };
+  assert.equal(planPreview(general, { action:"fill", person:employees[1] }, data).additions.length, 0);
+});

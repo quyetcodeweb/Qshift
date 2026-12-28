@@ -137,6 +137,22 @@ export default function SchedulePreviewDialog({
       );
     });
   }, [schedule]);
+  const mainRows = useMemo(() => rows.filter(row => !row.is_reserve), [rows]);
+  const reserves = useMemo(() => {
+    const missing = new Map();
+    for (const [key, detail] of Object.entries(schedule?.assignment_details || {})) {
+      if (detail.reserve_required) missing.set(key, detail.reserve_required);
+    }
+    for (const row of rows) {
+      if (!row.is_reserve) continue;
+      const key = String(row.work_date).slice(0, 10) + "_" + row.shift_id;
+      if (missing.has(key)) missing.set(key, Math.max(0, missing.get(key) - 1));
+    }
+    return {
+      total: rows.length - mainRows.length, missing,
+      shortfall: [...missing.values()].reduce((sum, count) => sum + count, 0),
+    };
+  }, [rows, mainRows, schedule]);
   const shiftsById = useMemo(
     () => new Map(shifts.map((shift) => [Number(shift.shift_id), shift])),
     [shifts],
@@ -173,7 +189,7 @@ export default function SchedulePreviewDialog({
       .map(([key, detail]) => {
         const [dateStr, shiftId] = key.split("_");
         const shift = shiftsById.get(Number(shiftId));
-        const assignedRows = rows.filter(
+        const assignedRows = mainRows.filter(
           (row) =>
             String(row.work_date).slice(0, 10) === dateStr &&
             Number(row.shift_id) === Number(shiftId),
@@ -229,7 +245,7 @@ export default function SchedulePreviewDialog({
     employeeHasRole,
     isAssignedToCell,
     isAvailable,
-    rows,
+    mainRows,
     schedule,
     shiftsById,
   ]);
@@ -470,25 +486,25 @@ export default function SchedulePreviewDialog({
   };
 
   const stats = useMemo(() => {
-    const uniqueEmployees = new Set(rows.map((row) => row.employee_id)).size;
-    const uniqueDates = new Set(rows.map((row) => row.work_date)).size;
+    const uniqueEmployees = new Set(mainRows.map((row) => row.employee_id)).size;
+    const uniqueDates = new Set(mainRows.map((row) => row.work_date)).size;
     const demand = Object.values(schedule?.assignment_details || {})
       .reduce((sum, detail) => sum + Number(detail.required), 0);
     const unfilled = missingItems.reduce((sum, item) => sum + item.missingCount, 0);
     const mandatory = missingItems.reduce((sum, item) =>
       sum + item.missingRoles.reduce((n, role) => n + role.shortfall, 0), 0);
     return {
-      total: rows.length,
+      total: mainRows.length,
       employees: uniqueEmployees,
       dates: uniqueDates,
       unfilled,
       mandatory,
       fulfillment: demand ? (100 * (demand - unfilled) / demand).toFixed(1) : "100",
     };
-  }, [rows, schedule, missingItems]);
+  }, [mainRows, schedule, missingItems]);
 
   const employeeShiftStats = useMemo(() => {
-    const counts = rows.reduce((map, row) => {
+    const counts = mainRows.reduce((map, row) => {
       const employeeId = Number(row.employee_id);
       if (!employeeId) return map;
 
@@ -511,7 +527,7 @@ export default function SchedulePreviewDialog({
       }
       return String(a.employee_name).localeCompare(String(b.employee_name));
     });
-  }, [rows]);
+  }, [mainRows]);
 
   const supplementalRequests = useMemo(
     () =>
@@ -600,7 +616,7 @@ export default function SchedulePreviewDialog({
 
         <div className="flex min-h-0 flex-1 flex-col overflow-auto p-3 sm:p-5">
           <div className="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            <StatBox label="Tổng ca" value={stats.total} tone="blue" />
+            <StatBox label={reserves.missing.size ? "Tổng ca chính" : "Tổng ca"} value={stats.total} tone="blue" />
             <StatBox label="Nhân viên" value={stats.employees} tone="green" />
             <StatBox label="Ngày có lịch" value={stats.dates} tone="slate" />
             <StatBox
@@ -609,6 +625,13 @@ export default function SchedulePreviewDialog({
               tone={Number(stats.fulfillment) >= 90 ? "green" : "orange"}
             />
           </div>
+          {(reserves.total > 0 || reserves.shortfall > 0) && (
+            <div role="status" className="mb-4 flex flex-wrap gap-x-3 gap-y-1 rounded-lg bg-indigo-50 px-3 py-2 text-sm text-indigo-800">
+              <strong>{reserves.total} lượt dự phòng</strong>
+              {reserves.shortfall > 0 && <span className="font-semibold text-amber-800">Thiếu {reserves.shortfall} lượt dự phòng</span>}
+              <span>Không tính vào số ca, giờ làm và tỷ lệ đáp ứng.</span>
+            </div>
+          )}
 
           <div className="mb-4 rounded-md border border-slate-200 bg-slate-50 p-2.5">
             {employeeShiftStats.length === 0 ? (
@@ -678,7 +701,7 @@ export default function SchedulePreviewDialog({
                   : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
               }`}
             >
-              Chỉ hiển thị ca bị thiếu
+              {reserves.missing.size ? "Chỉ xem ca thiếu nhân viên chính" : "Chỉ hiển thị ca bị thiếu"}
             </button>
           </div>
 
@@ -870,25 +893,29 @@ export default function SchedulePreviewDialog({
                           )}
                         </td>
                         <td className="px-3 py-3">
-                          <ScrollSelect
-                            value={row.role_id || ""}
-                            onChange={(value) => {
-                              const selected = roles.find(
-                                (role) =>
-                                  String(role.role_id) === String(value),
-                              );
-                              updateShift(originalIndex, {
-                                role_id: value ? Number(value) : null,
-                                role_name: selected?.role_name || null,
-                              });
-                            }}
-                            options={roleOptions.filter(({ value }) =>
-                              !value || Number(value) === Number(row.role_id) ||
-                              employeeHasRole(row.employee_id, value),
-                            )}
-                            className="w-36"
-                            buttonClassName="border-slate-300"
-                          />
+                          {row.is_reserve ? (
+                            <span className="inline-block rounded bg-indigo-50 px-2 py-1 text-sm font-bold text-indigo-700">Dự phòng</span>
+                          ) : (
+                            <ScrollSelect
+                              value={row.role_id || ""}
+                              onChange={(value) => {
+                                const selected = roles.find(
+                                  (role) =>
+                                    String(role.role_id) === String(value),
+                                );
+                                updateShift(originalIndex, {
+                                  role_id: value ? Number(value) : null,
+                                  role_name: selected?.role_name || null,
+                                });
+                              }}
+                              options={roleOptions.filter(({ value }) =>
+                                !value || Number(value) === Number(row.role_id) ||
+                                employeeHasRole(row.employee_id, value),
+                              )}
+                              className="w-36"
+                              buttonClassName="border-slate-300"
+                            />
+                          )}
                         </td>
                         <td className="px-3 py-3 font-medium text-slate-600">
                           {formatTime(row.start_time)} -{" "}
@@ -944,6 +971,7 @@ export default function SchedulePreviewDialog({
                             String(row.work_date).slice(0, 10) === dateStr &&
                             Number(row.shift_id) === Number(shift.shift_id),
                         );
+                        const reserveGap = reserves.missing.get(dateStr + "_" + shift.shift_id) || 0;
                         const addOptions = employeeOptionsForCell(
                           employees,
                           assigned,
@@ -993,6 +1021,7 @@ export default function SchedulePreviewDialog({
                                         <span className="block truncate">
                                           {row.employee_name}
                                         </span>
+                                        {row.is_reserve && <span className="block text-indigo-700">Dự phòng</span>}
                                         {row.role_name ? (
                                           <span className="font-medium text-slate-500">
                                             ({row.role_name})
@@ -1012,6 +1041,7 @@ export default function SchedulePreviewDialog({
                                     </div>
                                   );
                                 })}
+                                {reserveGap > 0 && <div className="text-xs font-semibold text-amber-800">Thiếu {reserveGap} dự phòng</div>}
                                 <ScrollSelect
                                   value=""
                                   onChange={(value) => {

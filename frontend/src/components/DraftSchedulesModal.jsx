@@ -302,6 +302,7 @@ export default function DraftSchedulesModal({ open, onClose }) {
             shift_id: item.shift_id,
             work_date: item.work_date,
             role_id: item.role_id || null,
+            is_reserve: Boolean(item.is_reserve),
           })),
         },
         { headers: authHeaders() },
@@ -317,7 +318,8 @@ export default function DraftSchedulesModal({ open, onClose }) {
           ? {
               ...current,
               name: draftName.trim() || current.name,
-              shift_count: items.length,
+              shift_count: items.filter(item => !item.is_reserve).length,
+              reserve_count: items.filter(item => item.is_reserve).length,
             }
           : current,
       );
@@ -383,6 +385,7 @@ export default function DraftSchedulesModal({ open, onClose }) {
             shift_id: item.shift_id,
             work_date: item.work_date,
             role_id: item.role_id || null,
+            is_reserve: Boolean(item.is_reserve),
             status: "PUBLISHED",
           })),
         },
@@ -491,7 +494,7 @@ export default function DraftSchedulesModal({ open, onClose }) {
                       </div>
                       <div className="mt-1 text-xs font-bold text-slate-500">
                         Tháng {draft.month}/{draft.year} ·{" "}
-                        {draft.shift_count || 0} ca
+                        {draft.shift_count || 0} ca{draft.reserve_count > 0 && ` · ${draft.reserve_count} dự phòng`}
                       </div>
                       <div className="mt-1 text-xs font-medium text-slate-400">
                         Tạo ngày {formatDate(draft.created_at)}
@@ -532,7 +535,7 @@ export default function DraftSchedulesModal({ open, onClose }) {
                         label="Tháng"
                         value={`${selectedDraft.month}/${selectedDraft.year}`}
                       />
-                      <Stat label="Số ca" value={items.length} />
+                      <Stat label="Số ca" value={items.filter(item => !item.is_reserve).length} />
                     </div>
                     <div className="grid gap-2 sm:flex sm:flex-wrap">
                       <Button
@@ -647,16 +650,18 @@ export default function DraftSchedulesModal({ open, onClose }) {
                                 />
                               </td>
                               <td className="px-3 py-3">
-                                <ScrollSelect
-                                  value={item.role_id || ""}
-                                  options={roleOptions}
-                                  onChange={(value) =>
-                                    updateItem(item.local_id, {
-                                      role_id: value ? Number(value) : null,
-                                    })
-                                  }
-                                  className="w-40"
-                                />
+                                {item.is_reserve ? <span className="text-sm font-bold text-indigo-700">Dự phòng</span> : (
+                                  <ScrollSelect
+                                    value={item.role_id || ""}
+                                    options={roleOptions}
+                                    onChange={(value) =>
+                                      updateItem(item.local_id, {
+                                        role_id: value ? Number(value) : null,
+                                      })
+                                    }
+                                    className="w-40"
+                                  />
+                                )}
                               </td>
                               <td className="px-3 py-3 font-bold text-slate-600">
                                 {formatTime(item.start_time)} -{" "}
@@ -736,6 +741,7 @@ export default function DraftSchedulesModal({ open, onClose }) {
                                               <span className="block truncate">
                                                 {item.employee_name}
                                               </span>
+                                              {item.is_reserve && <span className="block text-indigo-700">Dự phòng</span>}
                                               {item.role_name && (
                                                 <span className="font-medium text-slate-500">
                                                   ({item.role_name})

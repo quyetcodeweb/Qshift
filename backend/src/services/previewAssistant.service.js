@@ -54,7 +54,8 @@ export function planPreview(input, command, data) {
       (row.role_id == null || id(row.role_id)));
     return { ...row, ...shiftMap.get(row.shift_id) };
   });
-  const scoped = preview.filter(r => inScope(r, command));
+  const primary = preview.filter(row => !row.is_reserve);
+  const scoped = primary.filter(r => inScope(r, command));
   if (command.action === "counts") {
     const counts = group(scoped, r => r.employee_id);
     const report = (command.person ? [command.person] : employees.filter(e => active(e) || counts.has(e.employee_id)))
@@ -80,7 +81,7 @@ export function planPreview(input, command, data) {
     return { answer: report.length ? "Tìm thấy " + report.length + " cặp ca trùng giờ." : "Không phát hiện ca trùng giờ trong phạm vi đã chọn.", report };
   }
 
-  const assigned = group(preview, key);
+  const assigned = group(primary, key);
   const cells = [];
   for (const [k, detail] of Object.entries(details)) {
     const [work_date, shiftId] = k.split("_");
@@ -118,7 +119,7 @@ export function planPreview(input, command, data) {
     const employee = row.employee_id;
     if (!occupied.has(employee)) occupied.set(employee, []);
     occupied.get(employee).push(row);
-    load.set(employee, (load.get(employee) || 0) + 1);
+    if (!row.is_reserve) load.set(employee, (load.get(employee) || 0) + 1);
   }
   preview.forEach(occupy);
   const additions = [];
@@ -202,7 +203,7 @@ export async function assistPreview(input, callAI) {
   const [registrations, existing] = await Promise.all([
     db.query("SELECT employee_id, shift_id, work_date FROM employee_availability " +
       "WHERE work_date >= $1::date AND work_date < $1::date + interval '1 month'", [first]),
-    db.query("SELECT employee_id, shift_id, work_date FROM schedules WHERE status IN ('DRAFT','PUBLISHED') " +
+    db.query("SELECT employee_id, shift_id, work_date FROM schedules WHERE status IN ('DRAFT','PUBLISHED','DRAFT_RESERVE','RESERVE') " +
       "AND work_date BETWEEN $1::date - 1 AND $1::date + interval '1 month'", [first]),
   ]);
   return planPreview(input, command, { employees: staff.rows, shifts: shifts.rows,

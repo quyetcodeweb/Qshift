@@ -197,6 +197,7 @@ function formatMoneyCompact(value) {
 }
 
 function borderClass(schedule, attendanceByScheduleId) {
+  if (schedule.is_reserve) return "border-indigo-500";
   const now = new Date();
   if (now < scheduleStart(schedule)) return "border-gray-300";
 
@@ -206,6 +207,7 @@ function borderClass(schedule, attendanceByScheduleId) {
 }
 
 function borderLabel(schedule, attendanceByScheduleId) {
+  if (schedule.is_reserve) return "Dự phòng";
   const now = new Date();
   if (now < scheduleStart(schedule)) return "Ca chưa bắt đầu";
 
@@ -289,7 +291,7 @@ function ScheduleTag({
   const isOtherEmployee =
     role === "EMPLOYEE" &&
     currentEmployeeId &&
-    Number(schedule.employee_id) !== Number(currentEmployeeId);
+    !schedule.is_reserve && Number(schedule.employee_id) !== Number(currentEmployeeId);
   const label =
     viewMode === "month"
       ? schedule.employee_name
@@ -318,7 +320,7 @@ function ScheduleTag({
           style={{ backgroundColor: tone.dot }}
         />
         <span className="min-w-0 truncate">{label}</span>
-        {adjustment !== 0 && (
+        {!schedule.is_reserve && adjustment !== 0 && (
           <span
             className={`ml-auto shrink-0 rounded px-1.5 py-0.5 text-[10px] font-black ${adjustment > 0 ? "bg-indigo-600 text-white" : "bg-red-700 text-white"}`}
           >
@@ -327,6 +329,9 @@ function ScheduleTag({
         )}
       </span>
 
+      {schedule.is_reserve && (
+        <span className="mt-1 inline-block rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-bold text-indigo-800">Dự phòng</span>
+      )}
       {role === "ADMIN" && (
         <span className="pointer-events-none absolute bottom-[calc(100%+8px)] left-0 z-[999] hidden w-64 rounded-md border border-gray-200 bg-white p-3 text-xs font-medium text-gray-700 shadow-2xl ring-1 ring-gray-950/5 group-hover:block">
           <span className="absolute -bottom-1.5 left-4 h-3 w-3 rotate-45 border-b border-r border-gray-200 bg-white" />
@@ -340,7 +345,7 @@ function ScheduleTag({
           <span className="mt-1 block text-gray-500">
             {borderLabel(schedule, attendanceByScheduleId)}
           </span>
-          {adjustment !== 0 && (
+          {!schedule.is_reserve && adjustment !== 0 && (
             <span
               className={`mt-2 block font-bold ${adjustment > 0 ? "text-emerald-700" : "text-red-700"}`}
             >
@@ -1368,7 +1373,7 @@ export default function ShiftsCalendar() {
                   const canRequestSwap =
                     role === "EMPLOYEE" &&
                     currentEmployeeId &&
-                    Number(schedule.employee_id) !== Number(currentEmployeeId);
+                    !schedule.is_reserve && Number(schedule.employee_id) !== Number(currentEmployeeId);
                   const adjustment =
                     adjustmentsByEmployeeDate.get(
                       `${schedule.employee_id}-${schedule.work_date}`,
@@ -1402,7 +1407,7 @@ export default function ShiftsCalendar() {
                           <span className="rounded-md bg-gray-100 px-3 py-2 text-gray-700">
                             {borderLabel(schedule, attendanceByScheduleId)}
                           </span>
-                          {adjustment !== 0 && (
+                          {!schedule.is_reserve && adjustment !== 0 && (
                             <span
                               className={`rounded-md px-3 py-2 ${adjustment > 0 ? "bg-emerald-50 text-emerald-700" : "bg-red-50 text-red-700"}`}
                             >

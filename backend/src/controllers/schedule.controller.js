@@ -5,6 +5,7 @@ import database from "../config/db.js";
 import { RoleAllocationError } from "../services/roleAllocation.js";
 import {
   generateSchedule,
+  validateReserveCount,
   saveDraftSchedule,
   getDraftSchedules,
   deleteDraftSchedule,
@@ -114,6 +115,7 @@ export async function autoGenerate(req, res) {
       year,
       shifts,
       constraints,
+      reserve_count,
       detailed_requirements,
       role_requirements,
       weekday_role_requirements,
@@ -138,6 +140,7 @@ export async function autoGenerate(req, res) {
       year,
       shifts,
       constraints,
+      reserve_count,
       detailed_requirements,
       role_requirements,
       weekday_role_requirements,
@@ -147,7 +150,7 @@ export async function autoGenerate(req, res) {
 
     res.json(schedule);
   } catch (error) {
-    if (error instanceof RoleAllocationError) {
+    if (error instanceof RoleAllocationError || error.statusCode === 400) {
       return res.status(400).json({ message: error.message });
     }
     console.error("[autoGenerate] Error:", error);
@@ -568,7 +571,7 @@ async function getSchedulesByFilters({
   startDate,
   endDate,
 }) {
-  const conditions = ["s.status = 'PUBLISHED'"];
+  const conditions = ["s.status IN ('PUBLISHED', 'RESERVE')"];
   const params = [];
 
   if (employeeId) {
@@ -611,12 +614,12 @@ async function getSchedulesByFilters({
       TO_CHAR(sh.start_time, 'HH24:MI:SS') as start_time,
       TO_CHAR(sh.end_time, 'HH24:MI:SS') as end_time,
       TO_CHAR(s.work_date, 'YYYY-MM-DD') as work_date,
-      s.status
+      s.status, s.status = 'RESERVE' AS is_reserve
     FROM schedules s
     LEFT JOIN employees e ON s.employee_id = e.employee_id
     LEFT JOIN shifts sh ON s.shift_id = sh.shift_id
     ${whereClause}
-    ORDER BY s.work_date ASC, sh.start_time ASC`,
+    ORDER BY s.work_date ASC, sh.start_time ASC, s.status ASC`,
     params
   );
 
@@ -782,7 +785,7 @@ export async function createSingleSchedule(req, res) {
   try {
     const status = req.body.status === "DRAFT" ? "DRAFT" : "PUBLISHED";
     const { created, notices } = await inTransaction(async client => {
-      const [created] = await writeAssignments(client, [req.body], status, { allowUpdate: false });
+      const [created] = await writeAssignments(client, [{ ...req.body, is_reserve: false }], status, { allowUpdate: false });
       const notices = await scheduleChanges(client, null, { ...req.body, status });
       return { created, notices };
     });
@@ -800,10 +803,13 @@ export async function updateSingleSchedule(req, res) {
       const { rows: [old] } = await client.query(
         "SELECT role_id, status, employee_id, work_date, shift_id FROM schedules WHERE schedule_id=$1 FOR UPDATE", [id]);
       if (!old) return false;
-      const [row] = await checkAssignments(client, [{ ...req.body, role_id: old.role_id }], { exclude: [id] });
+      const isReserve = ["RESERVE", "DRAFT_RESERVE"].includes(old.status);
+      const status = isReserve && req.body.status !== "PUBLISHED"
+        ? old.status : req.body.status === "DRAFT" ? "DRAFT" : "PUBLISHED";
+      const [row] = await checkAssignments(client, [{ ...req.body, role_id: old.role_id, is_reserve: isReserve }], { exclude: [id] });
       const { rows: [after] } = await client.query(
         "UPDATE schedules SET employee_id=$1, shift_id=$2, work_date=$3, status=$4 WHERE schedule_id=$5 RETURNING *",
-        [row.employee_id, row.shift_id, row.work_date, req.body.status === "DRAFT" ? "DRAFT" : "PUBLISHED", id]);
+        [row.employee_id, row.shift_id, row.work_date, status, id]);
       return scheduleChanges(client, old, after);
     });
     if (!updated) return res.status(404).json({ message: "Không tìm thấy ca làm" });
@@ -870,6 +876,7 @@ export async function getScheduleSettings(req, res) {
         balance_by_workday: false,
         allow_role_fallback: false,
         productivity_attention: false,
+        reserve_count: 0,
       });
     }
 
@@ -879,6 +886,7 @@ export async function getScheduleSettings(req, res) {
       balance_by_workday: settings[0].balance_by_workday || false,
       allow_role_fallback: settings[0].allow_role_fallback || false,
       productivity_attention: settings[0].productivity_attention || false,
+      reserve_count: settings[0].reserve_count ?? 0,
     });
   } catch (error) {
     console.error("[getScheduleSettings] Error:", error);
@@ -915,33 +923,37 @@ export async function saveScheduleSettings(req, res) {
       `SELECT * FROM schedule_settings LIMIT 1`
     );
 
+    const reserveCount = validateReserveCount(req.body.reserve_count ?? existing[0]?.reserve_count ?? 0);
     if (existing.length === 0) {
       await database.query(
-        `INSERT INTO schedule_settings (balance_scheduling, prefer_consecutive_shifts, balance_by_workday, allow_role_fallback, productivity_attention)
-         VALUES ($1, $2, $3, $4, $5)`,
+        `INSERT INTO schedule_settings (balance_scheduling, prefer_consecutive_shifts, balance_by_workday, allow_role_fallback, productivity_attention, reserve_count)
+         VALUES ($1, $2, $3, $4, $5, $6)`,
         [
           balance_scheduling,
           prefer_consecutive_shifts,
           balanceByWorkday,
           allowRoleFallback,
           productivityAttention,
+          reserveCount,
         ]
       );
     } else {
       await database.query(
-        `UPDATE schedule_settings SET balance_scheduling = $1, prefer_consecutive_shifts = $2, balance_by_workday = $3, allow_role_fallback = $4, productivity_attention = $5`,
+        `UPDATE schedule_settings SET balance_scheduling = $1, prefer_consecutive_shifts = $2, balance_by_workday = $3, allow_role_fallback = $4, productivity_attention = $5, reserve_count = $6`,
         [
           balance_scheduling,
           prefer_consecutive_shifts,
           balanceByWorkday,
           allowRoleFallback,
           productivityAttention,
+          reserveCount,
         ]
       );
     }
 
     res.json({ message: "Cài đặt đã được lưu thành công" });
   } catch (error) {
+    if (error.statusCode === 400) return res.status(400).json({ message: error.message });
     console.error("[saveScheduleSettings] Error:", error);
     res.status(500).json({ message: error.message });
   }

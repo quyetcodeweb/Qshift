@@ -186,7 +186,7 @@ export async function answerScheduleQuestion({ message, today, time, previous })
     db.query("SELECT s.employee_id, s.shift_id, s.status, s.work_date - $1::date AS day_offset, " +
       "s.role_id, r.role_name, sh.start_time, sh.end_time FROM schedules s JOIN shifts sh USING (shift_id) " +
       "LEFT JOIN roles r ON r.role_id=s.role_id WHERE s.work_date BETWEEN $1::date - 1 AND $1::date + 1 " +
-      "AND s.status IN ('PUBLISHED','DRAFT')", [date]),
+      "AND s.status IN ('PUBLISHED','DRAFT','RESERVE','DRAFT_RESERVE')", [date]),
     db.query("SELECT employee_id, shift_id FROM employee_availability WHERE work_date=$1", [date]),
     db.query("SELECT role_id, role_name FROM roles ORDER BY length(role_name) DESC"),
   ]);
@@ -256,8 +256,12 @@ export async function answerScheduleQuestion({ message, today, time, previous })
     const roster = published.filter((s) => s.shift_id === id);
     const absent = person && roster.find((s) => s.employee_id === person.employee_id);
     const signed = new Set(registered.rows.filter((row) => row.shift_id === id).map((row) => row.employee_id));
+    const backups = new Set(work.filter(s => s.day_offset === 0 && s.shift_id === id && s.status === "RESERVE")
+      .map(s => s.employee_id));
     const available = active.filter((p) => signed.has(p.employee_id) &&
-      !work.some((s) => p.employee_id === s.employee_id && overlaps(shift, s, s.day_offset)));
+      !work.some(s => p.employee_id === s.employee_id && overlaps(shift, s, s.day_offset) &&
+        !(intent === "replace" && s.status === "RESERVE" && s.day_offset === 0 && s.shift_id === id)));
+    const display = p => p.name + (backups.has(p.employee_id) ? " (Dự phòng)" : "");
     let names;
     if (intent === "roster") {
       names = roster.filter((row) => (!person || row.employee_id === person.employee_id) &&
@@ -265,18 +269,21 @@ export async function answerScheduleQuestion({ message, today, time, previous })
         .map((row) => employees.find((p) => p.employee_id === row.employee_id)?.name + (row.role_name ? " · " + row.role_name : ""));
     } else if (intent === "replace" && absent?.role_id) {
       const qualified = available.filter((p) => p.roles.includes(absent.role_id));
-      names = qualified.map((p) => p.name);
+      names = qualified.map(display);
       const other = available.filter((p) => !p.roles.includes(absent.role_id));
       highlights.push(caption + " · " + absent.role_name + " — " +
         (names.length ? names.join(", ") : "Chưa có người đúng vai trò."));
-      if (other.length) highlights.push("Đã đăng ký và không trùng giờ nhưng khác vai trò — " + other.map((p) => p.name).join(", "));
+      if (other.length) highlights.push("Đã đăng ký và không trùng giờ nhưng khác vai trò — " + other.map(display).join(", "));
       continue;
     } else {
       const people = intent === "registered" ? active.filter((p) => signed.has(p.employee_id))
         : intent === "notRegistered" ? active.filter((p) => !signed.has(p.employee_id)) : available;
-      names = people.map((p) => p.name);
+      names = people.map(display);
     }
     highlights.push(caption + " · " + names.length + " người — " + (names.join(", ") || "Không có"));
+    if (intent === "roster" && !person && !filterRole && backups.size) {
+      highlights.push(caption + " · Dự phòng — " + employees.filter(p => backups.has(p.employee_id)).map(p => p.name).join(", "));
+    }
   }
   const answers = {
     replace: "Người có thể thay " + person?.name,

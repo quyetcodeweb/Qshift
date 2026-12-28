@@ -27,7 +27,7 @@ export function rankCandidates(ids, cell, calendar, monthlyCounts, monthlyDays, 
   const { productivity_attention, prefer_consecutive_shifts, balance_by_workday, balance_scheduling } = settings;
   // Rank once per candidate, not once per comparison in the sort.
   const scores = ids.map(id => {
-    const booked = calendar.get(id);
+    const booked = calendar.get(id).filter(item => !item.reserve);
     const length = productivity_attention || prefer_consecutive_shifts
       ? consecutiveLength(booked, cell.bounds) : 1;
     const workedToday = monthlyDays.get(id).has(cell.date);
@@ -50,11 +50,12 @@ export function rankCandidates(ids, cell, calendar, monthlyCounts, monthlyDays, 
 function replacement(calendar, oldCell, newCell) {
   const rest = calendar.filter(cell => cell !== oldCell);
   if (rest.some(cell => intersects(cell.bounds, newCell.bounds))) return null;
-  const before = consecutiveLength(rest, oldCell.bounds);
-  const after = consecutiveLength(rest, newCell.bounds);
+  const main = rest.filter(item => !item.reserve);
+  const before = consecutiveLength(main, oldCell.bounds);
+  const after = consecutiveLength(main, newCell.bounds);
   // Do not introduce a longer run of three or more shifts during cleanup.
   if (after >= 3 && after > before) return null;
-  const links = bounds => rest.filter(({ bounds: other }) =>
+  const links = bounds => main.filter(({ bounds: other }) =>
     Math.min(Math.abs(bounds.start - other.end), Math.abs(other.start - bounds.end)) <= gapLimit
   ).length;
   return { gain: links(newCell.bounds) - links(oldCell.bounds), rest };

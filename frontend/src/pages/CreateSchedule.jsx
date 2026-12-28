@@ -1,3 +1,4 @@
+import ReserveCountField from "../components/ReserveCountField";
 import { settingRows } from "../utils/scheduleModes";
 import { useLocation, useNavigate } from "react-router-dom";
 import { lazy, Suspense } from "react";
@@ -44,6 +45,7 @@ const emptyShiftForm = {
   color: "#2563eb",
 };
 const defaultSettings = {
+  reserve_count: 0,
   balance_scheduling: false,
   prefer_consecutive_shifts: false,
   balance_by_workday: false,
@@ -74,12 +76,14 @@ function normalize(value) {
 }
 
 function statusBadge(status) {
+  if (status === "RESERVE") return "bg-indigo-50 text-indigo-700 ring-indigo-200";
   if (status === "PUBLISHED")
     return "bg-green-50 text-green-700 ring-green-100";
   return "bg-amber-50 text-amber-700 ring-amber-100";
 }
 
 function statusText(status) {
+  if (status === "RESERVE") return "Dự phòng";
   return status === "PUBLISHED" ? "Đã công bố" : "Chưa công bố";
 }
 
@@ -271,6 +275,7 @@ export default function CreateSchedule() {
     1,
     Math.ceil(filteredSchedules.length / schedulePageSize),
   );
+  const reserveTotal = filteredSchedules.filter(row => row.is_reserve).length;
   const pagedSchedules = filteredSchedules.slice(
     (page - 1) * schedulePageSize,
     page * schedulePageSize,
@@ -399,6 +404,7 @@ export default function CreateSchedule() {
         setSelectedSchedule({
           ...selectedSchedule,
           ...payload,
+          is_reserve: payload.status === "RESERVE",
           employee_name: employee?.name || selectedSchedule.employee_name,
           shift_name: shift?.shift_name || selectedSchedule.shift_name,
           start_time: shift?.start_time || selectedSchedule.start_time,
@@ -763,7 +769,7 @@ export default function CreateSchedule() {
                 Danh sách ca đã xếp
               </Typography>
               <Typography className="text-sm text-gray-500">
-                {filteredSchedules.length} ca trong bộ lọc hiện tại
+                {filteredSchedules.length - reserveTotal} ca{reserveTotal > 0 && ` · ${reserveTotal} lượt dự phòng`} trong bộ lọc hiện tại
               </Typography>
             </div>
             <button type="button" className="qs-add" onClick={openCreateSchedule} aria-label="Thêm ca làm thủ công" title="Thêm ca làm thủ công">
@@ -896,7 +902,8 @@ export default function CreateSchedule() {
                 onChange={(value) => setFilterStatus(value || "")}
               >
                 <Option value="">Tất cả</Option>
-                <Option value="PUBLISHED">Đã công bố</Option>
+                <Option value="PUBLISHED">Ca chính</Option>
+                <Option value="RESERVE">Dự phòng</Option>
                 <Option value="DRAFT">Chưa công bố</Option>
               </Select>
             </div>
@@ -1197,8 +1204,8 @@ export default function CreateSchedule() {
                   })
                 }
               >
-                <Option value="PUBLISHED">Đã công bố</Option>
-                <Option value="DRAFT">Chưa công bố</Option>
+                <Option value="PUBLISHED">{editingSchedule?.is_reserve ? "Chuyển thành ca chính" : "Đã công bố"}</Option>
+                {editingSchedule?.is_reserve ? <Option value="RESERVE">Dự phòng</Option> : <Option value="DRAFT">Chưa công bố</Option>}
               </Select>
             </DialogBody>
           ) : (
@@ -1304,8 +1311,8 @@ export default function CreateSchedule() {
               setScheduleForm({ ...scheduleForm, status: value || "PUBLISHED" })
             }
           >
-            <Option value="PUBLISHED">Đã công bố</Option>
-            <Option value="DRAFT">Chưa công bố</Option>
+            <Option value="PUBLISHED">{editingSchedule?.is_reserve ? "Chuyển thành ca chính" : "Đã công bố"}</Option>
+            {editingSchedule?.is_reserve ? <Option value="RESERVE">Dự phòng</Option> : <Option value="DRAFT">Chưa công bố</Option>}
           </Select>
         </DialogBody>
         <DialogFooter data-qs-dialog="footer" className="gap-2 border-t border-gray-100">
@@ -1434,11 +1441,13 @@ export default function CreateSchedule() {
             <XMarkIcon className="h-5 w-5" />
           </button>
         </DialogHeader>
-        <DialogBody data-qs-dialog="body" className="space-y-3">
+        <DialogBody data-qs-dialog="body" className="max-h-[65dvh] space-y-3 overflow-y-auto">
           <p className="text-sm leading-6 text-slate-600">
             Hệ thống xét đăng ký, vai trò, giới hạn và trùng giờ trước. Nếu bật nhiều tùy chọn,
             hệ thống ưu tiên tránh 3 ca liền, rồi cân bằng ngày làm, số ca và ghép ca gần nhau.
           </p>
+          <ReserveCountField value={scheduleSettings.reserve_count} disabled={settingsBusy}
+            onChange={reserve_count => setScheduleSettings(prev => ({ ...prev, reserve_count }))} />
           {settingRows.map((item) => (
             <div
               key={item.key}
